@@ -44,6 +44,10 @@ export default defineConfig({
 
   test: {
     waitForPlugin: `() => Zotero.${pkg.config.addonInstance}.data.initialized`,
+    prefs: {
+      [`${pkg.config.prefsPrefix}.enableVerticalTabs`]: true,
+      [`${pkg.config.prefsPrefix}.enableHorizontalTabEnhance`]: true,
+    },
   },
 
   // If you need to see a more detailed log, uncomment the following line:

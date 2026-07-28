@@ -61,14 +61,18 @@ function makeMember(
 
 describe("TabGroupStore", () => {
   beforeEach(() => {
-    (globalThis as any).ztoolkit = {
-      log: () => undefined,
-    };
-    (globalThis as any).Zotero = {
-      Prefs: {
-        get: () => null,
-      },
-    };
+    if (!(globalThis as any).ztoolkit) {
+      (globalThis as any).ztoolkit = {
+        log: () => undefined,
+      };
+    }
+    if (!(globalThis as any).Zotero) {
+      (globalThis as any).Zotero = {
+        Prefs: {
+          get: () => null,
+        },
+      };
+    }
   });
 
   it("filters grouped tabs from the ungrouped tab list", () => {
@@ -185,6 +189,22 @@ describe("TabGroupStore", () => {
     assert(group.members[0].key === "item:1", "expected source tab member");
   });
 
+  it("creates and preserves an empty group until it is dissolved", () => {
+    const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
+    const group = store.createEmptyGroup("Inbox");
+
+    assert(group.name === "Inbox", "expected requested empty group name");
+    assert(group.members.length === 0, "expected no initial members");
+    assert(store.getGroups().length === 1, "expected empty group to persist");
+
+    store.dissolveGroup(group.id);
+
+    assert(
+      store.getGroups().length === 0,
+      "expected explicit dissolve to remove",
+    );
+  });
+
   it("marks a grouped member virtual when its tracked tab closes", () => {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     store.setGroups([
@@ -247,10 +267,14 @@ describe("TabGroupStore", () => {
     store.moveMemberToGroup("group-1", "group-2", "item:1", "item:2", "before");
 
     const groups = store.getGroups();
-    assert(groups.length === 1, "expected empty source group to be removed");
-    assert(groups[0].id === "group-2", "expected target group to remain");
+    assert(groups.length === 2, "expected empty source group to be preserved");
     assert(
-      JSON.stringify(groups[0].members.map((member) => member.key)) ===
+      groups.find((group) => group.id === "group-1")?.members.length === 0,
+      "expected source group to remain empty",
+    );
+    const targetGroup = groups.find((group) => group.id === "group-2");
+    assert(
+      JSON.stringify(targetGroup?.members.map((member) => member.key)) ===
         JSON.stringify(["item:1", "item:2", "item:3"]),
       "expected moved member before target member",
     );
@@ -336,8 +360,9 @@ describe("TabGroupStore", () => {
     );
 
     assert(
-      JSON.stringify(store.getGroups()[0].members.map((member) => member.key)) ===
-        JSON.stringify(["item:1", "item:2", "item:3"]),
+      JSON.stringify(
+        store.getGroups()[0].members.map((member) => member.key),
+      ) === JSON.stringify(["item:1", "item:2", "item:3"]),
       "expected added tab before target member",
     );
   });
@@ -362,9 +387,101 @@ describe("TabGroupStore", () => {
     );
 
     assert(
-      JSON.stringify(store.getGroups()[0].members.map((member) => member.key)) ===
-        JSON.stringify(["item:2", "item:1", "item:3"]),
+      JSON.stringify(
+        store.getGroups()[0].members.map((member) => member.key),
+      ) === JSON.stringify(["item:2", "item:1", "item:3"]),
       "expected added tab after target member",
+    );
+  });
+
+  it("assigns an open tab to exactly one shared group", () => {
+    const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
+    const tab = makeTab({ key: "tab:1", tabId: "1", itemID: 1 });
+    store.setGroups([
+      makeGroup({
+        id: "group-1",
+        members: [makeMember({ id: "member-1", key: "item:1" })],
+      }),
+      makeGroup({
+        id: "group-2",
+        members: [makeMember({ id: "member-2", key: "item:2", itemID: 2 })],
+      }),
+    ]);
+
+    store.assignTabToGroup("group-2", tab);
+
+    const groups = store.getGroups();
+    assert(groups.length === 2, "expected empty source group to be preserved");
+    assert(
+      groups.find((group) => group.id === "group-1")?.members.length === 0,
+      "expected source group to remain empty",
+    );
+    const targetGroup = groups.find((group) => group.id === "group-2");
+    assert(
+      JSON.stringify(targetGroup?.members.map((member) => member.key)) ===
+        JSON.stringify(["item:2", "item:1"]),
+      "expected tab to appear once in the target group",
+    );
+  });
+
+  it("omits only a group that already contains the full selection", () => {
+    const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
+    const firstTab = makeTab({ key: "tab:1", tabId: "1", itemID: 1 });
+    const secondTab = makeTab({ key: "tab:2", tabId: "2", itemID: 2 });
+    store.setGroups([
+      makeGroup({
+        id: "group-1",
+        members: [makeMember({ key: "item:1", itemID: 1 })],
+      }),
+      makeGroup({ id: "group-2", members: [] }),
+    ]);
+
+    assert(
+      JSON.stringify(
+        store.getAssignableGroups([firstTab]).map((group) => group.id),
+      ) === JSON.stringify(["group-2"]),
+      "expected the current group to be omitted for one selected tab",
+    );
+    assert(
+      JSON.stringify(
+        store
+          .getAssignableGroups([firstTab, secondTab])
+          .map((group) => group.id),
+      ) === JSON.stringify(["group-1", "group-2"]),
+      "expected mixed selection to allow every changing destination",
+    );
+  });
+
+  it("creates a new group by moving selected tabs out of old groups", () => {
+    const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
+    const firstTab = makeTab({ key: "tab:1", tabId: "1", itemID: 1 });
+    const secondTab = makeTab({ key: "tab:2", tabId: "2", itemID: 2 });
+    store.setGroups([
+      makeGroup({
+        id: "group-old",
+        members: [
+          makeMember({ id: "member-1", key: "item:1", itemID: 1 }),
+          makeMember({ id: "member-3", key: "item:3", itemID: 3 }),
+        ],
+      }),
+    ]);
+
+    const created = store.createGroupFromTabs(
+      [firstTab, secondTab],
+      "Selected",
+    );
+
+    const groups = store.getGroups();
+    assert(groups.length === 2, "expected old and new groups");
+    assert(
+      groups.find((group) => group.id === "group-old")?.members[0].key ===
+        "item:3",
+      "expected selected member removed from old group",
+    );
+    assert(
+      JSON.stringify(created?.members.map((member) => member.key)) ===
+        JSON.stringify(["item:1", "item:2"]),
+      "expected selected tabs in the new group",
     );
   });
 });
