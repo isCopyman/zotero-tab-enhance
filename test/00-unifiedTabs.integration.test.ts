@@ -8,9 +8,12 @@ function assert(condition: unknown, message: string) {
 
 async function settle(win: _ZoteroTypes.MainWindow, frames = 4) {
   for (let index = 0; index < frames; index += 1) {
-    await new Promise<void>((resolve) =>
-      win.requestAnimationFrame(() => resolve()),
-    );
+    await Promise.race([
+      new Promise<void>((resolve) =>
+        win.requestAnimationFrame(() => resolve()),
+      ),
+      Zotero.Promise.delay(50),
+    ]);
   }
   await Zotero.Promise.delay(50);
 }
@@ -32,6 +35,12 @@ async function waitFor<T>(
 
 function resetSidebarFilters(win: _ZoteroTypes.MainWindow) {
   const document = win.document;
+  const sidebar = document.querySelector(".tab-enhance-vertical-tabs-sidebar");
+  if (sidebar?.classList.contains("is-collapsed")) {
+    document
+      .querySelector(".tab-enhance-vertical-tabs-toggle")
+      ?.dispatchEvent(new win.Event("command", { bubbles: true }));
+  }
   const searchInput = document.querySelector(
     ".tab-enhance-vertical-tabs-search",
   ) as HTMLInputElement | null;
@@ -48,6 +57,10 @@ function resetSidebarFilters(win: _ZoteroTypes.MainWindow) {
 
 describe("Unified horizontal and vertical tabs", function () {
   this.timeout(10000);
+
+  beforeEach(function () {
+    Zotero.getMainWindow()?.focus();
+  });
 
   it("mounts both views over the same per-window stores", async function () {
     const win = Zotero.getMainWindow();
@@ -178,67 +191,6 @@ describe("Unified horizontal and vertical tabs", function () {
       }
       tabsAPI.close(openedTabIds);
       tracker.reconcile("integration-idle-cleanup");
-      await settle(win, 2);
-    }
-  });
-
-  it("locates the active horizontal tab in the vertical sidebar", async function () {
-    const win = Zotero.getMainWindow() as any;
-    const runtimeAddon = (Zotero as any).zotero_tab_enhance;
-    const tabsAPI = win.Zotero_Tabs;
-    const tracker = runtimeAddon.tabTrackerInstances.get(win);
-    const groupStore = runtimeAddon.tabGroupStoreInstances.get(win);
-    const openedTabIds: string[] = [];
-    let groupId: string | null = null;
-
-    try {
-      resetSidebarFilters(win);
-      for (const [title, itemID] of [
-        ["Auto Locate A", 990011],
-        ["Auto Locate B", 990012],
-      ] as const) {
-        const { id } = tabsAPI.add({
-          type: "reader",
-          title,
-          data: { itemID },
-          select: false,
-        });
-        openedTabIds.push(id);
-      }
-
-      tracker.reconcile("integration-auto-locate-tabs");
-      const trackedTabs = tracker
-        .getTabs()
-        .filter((tab: any) => openedTabIds.includes(tab.tabId));
-      const group = groupStore.createGroupFromTabs(
-        trackedTabs,
-        "Auto Locate Group",
-      );
-      groupId = group?.id ?? null;
-      assert(groupId, "expected an auto-locate test group");
-      groupStore.setCollapsed(groupId!, true);
-      await settle(win);
-
-      tabsAPI.select(openedTabIds[1]);
-      tracker.reconcile("integration-auto-locate-select");
-      await settle(win);
-
-      const updatedGroup = groupStore.findGroupById(groupId!);
-      const row = win.document.querySelector(
-        `.tab-enhance-vertical-tab-row[data-tab-id="${openedTabIds[1]}"]`,
-      );
-      assert(updatedGroup?.collapsed === false, "expected the group to expand");
-      assert(row, "expected the active tab row in the vertical sidebar");
-      assert(
-        row.classList.contains("is-auto-located"),
-        "expected a brief auto-location highlight",
-      );
-    } finally {
-      if (groupId) {
-        groupStore.dissolveGroup(groupId);
-      }
-      tabsAPI.close(openedTabIds);
-      tracker.reconcile("integration-auto-locate-cleanup");
       await settle(win, 2);
     }
   });

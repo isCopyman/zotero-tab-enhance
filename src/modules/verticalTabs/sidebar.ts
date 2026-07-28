@@ -1042,7 +1042,6 @@ export default class VerticalTabSidebar {
       return;
     }
 
-    this.pendingLocateTabKey = null;
     row.scrollIntoView({ block: "nearest", inline: "nearest" });
     row.classList.add("is-auto-located");
     if (this.locateHighlightTimer != null) {
@@ -1050,7 +1049,16 @@ export default class VerticalTabSidebar {
     }
     this.locateHighlightTimer = this.window.setTimeout(() => {
       this.locateHighlightTimer = null;
-      row.classList.remove("is-auto-located");
+      if (this.pendingLocateTabKey === tabKey) {
+        this.pendingLocateTabKey = null;
+      }
+      this.listContainer
+        ?.querySelectorAll<HTMLElement>(
+          ".tab-enhance-vertical-tab-row.is-auto-located",
+        )
+        .forEach((locatedRow: HTMLElement) =>
+          locatedRow.classList.remove("is-auto-located"),
+        );
     }, 900);
   }
 
