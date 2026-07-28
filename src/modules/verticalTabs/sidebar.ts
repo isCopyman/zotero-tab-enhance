@@ -106,6 +106,9 @@ export default class VerticalTabSidebar {
   private metadataDeferredUntil = 0;
   private metadataResumeTimer: number | null = null;
   private isResizing: boolean = false;
+  private lastActiveTabKey: string | null = null;
+  private pendingLocateTabKey: string | null = null;
+  private locateHighlightTimer: number | null = null;
 
   private readonly handleResizeEnd = () => {
     if (!this.sidebar || this.collapsed || !this.isResizing) {
@@ -395,7 +398,9 @@ export default class VerticalTabSidebar {
     this.unsubscribeTracker = this.tracker.subscribe((snapshot) => {
       const normalizedTabs = snapshot.tabs.map((tab) => this.normalizeTab(tab));
       this.selectionStore.syncTrackedTabs(normalizedTabs);
+      this.prepareActiveTabLocation(snapshot.selectedTabKey, normalizedTabs);
       if (this.applySelectionOnlyUpdate(snapshot, normalizedTabs)) {
+        this.locatePendingActiveTab();
         return;
       }
 
@@ -539,6 +544,10 @@ export default class VerticalTabSidebar {
     this.cancelPendingRender();
     this.cancelMetadataResumeRender();
     this.cancelDeferredReaderLoadRefresh();
+    if (this.locateHighlightTimer != null) {
+      this.window.clearTimeout(this.locateHighlightTimer);
+      this.locateHighlightTimer = null;
+    }
     this.pendingGroupToggleTimers.forEach((timerId) => {
       this.window.clearTimeout(timerId);
     });
@@ -566,6 +575,8 @@ export default class VerticalTabSidebar {
     this.contextMenu = undefined;
     this.stylesheet = undefined;
     this.groupNameEditor = null;
+    this.lastActiveTabKey = null;
+    this.pendingLocateTabKey = null;
     this.trackedTabsByKey.clear();
     this.trackedTabsByMemberKey.clear();
     this.lastRenderedSnapshotStructure = null;
@@ -992,6 +1003,55 @@ export default class VerticalTabSidebar {
         closeTab: (tabId) => this.commandController.close(tabId),
       },
     );
+    this.locatePendingActiveTab();
+  }
+
+  private prepareActiveTabLocation(
+    selectedTabKey: string | null,
+    tabs: TrackedTab[],
+  ): void {
+    if (!selectedTabKey || selectedTabKey === this.lastActiveTabKey) {
+      return;
+    }
+
+    this.lastActiveTabKey = selectedTabKey;
+    this.pendingLocateTabKey = selectedTabKey;
+    if (this.viewMode !== "default") {
+      return;
+    }
+
+    const selectedTab = tabs.find((tab) => tab.key === selectedTabKey) ?? null;
+    const group = selectedTab
+      ? this.groupStore.findGroupForTab(selectedTab)
+      : null;
+    if (group?.collapsed) {
+      this.groupStore.setCollapsed(group.id, false);
+    }
+  }
+
+  private locatePendingActiveTab(): void {
+    const tabKey = this.pendingLocateTabKey;
+    if (!tabKey || !this.listContainer || this.collapsed) {
+      return;
+    }
+
+    const row = this.listContainer.querySelector<HTMLElement>(
+      `.tab-enhance-vertical-tab-row[data-tab-key="${CSS.escape(tabKey)}"]`,
+    );
+    if (!row) {
+      return;
+    }
+
+    this.pendingLocateTabKey = null;
+    row.scrollIntoView({ block: "nearest", inline: "nearest" });
+    row.classList.add("is-auto-located");
+    if (this.locateHighlightTimer != null) {
+      this.window.clearTimeout(this.locateHighlightTimer);
+    }
+    this.locateHighlightTimer = this.window.setTimeout(() => {
+      this.locateHighlightTimer = null;
+      row.classList.remove("is-auto-located");
+    }, 900);
   }
 
   private refreshTrackedTabMaps(openTabs: TrackedTab[]): void {
