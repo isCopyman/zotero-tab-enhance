@@ -11,6 +11,12 @@ import { initLocale } from "./utils/locale";
 import { getPref, resetPluginPrefsToDefaults } from "./utils/prefs";
 import { createZToolkit } from "./utils/ztoolkit";
 import { syncPrefControls } from "./modules/preferenceScript";
+import TabGroupStore from "./modules/verticalTabs/groupStore";
+import TabSelectionStore from "./modules/verticalTabs/selectionStore";
+import {
+  persistGroupsState,
+  restoreGroupsState,
+} from "./modules/verticalTabs/sidebarPersistence";
 
 function registerTabNotifier() {
   if (addon.data.tabNotifierID) {
@@ -31,8 +37,9 @@ function registerTabNotifier() {
 function syncWindowFeatures(win: _ZoteroTypes.MainWindow): void {
   const enableVerticalTabs = getPref("enableVerticalTabs");
   const enableHorizontalTabEnhance = getPref("enableHorizontalTabEnhance");
+  const needsSharedTabState = enableVerticalTabs || enableHorizontalTabEnhance;
 
-  if (enableVerticalTabs) {
+  if (needsSharedTabState) {
     if (!addon.tabTrackerInstances.has(win)) {
       const tabTracker = new TabTrackerService(win);
       tabTracker.init();
@@ -42,10 +49,33 @@ function syncWindowFeatures(win: _ZoteroTypes.MainWindow): void {
       addon.tabTrackerInstances.get(win)?.reconcile("feature-sync");
     }
 
+    if (!addon.tabGroupStoreInstances.has(win)) {
+      const groupStore = new TabGroupStore(win);
+      restoreGroupsState(groupStore);
+      const unsubscribe = groupStore.subscribe(() =>
+        persistGroupsState(groupStore),
+      );
+      addon.tabGroupStoreInstances.set(win, groupStore);
+      addon.tabGroupStoreUnsubscribers.set(win, unsubscribe);
+    }
+
+    if (!addon.tabSelectionStoreInstances.has(win)) {
+      addon.tabSelectionStoreInstances.set(win, new TabSelectionStore());
+    }
+  }
+
+  if (enableVerticalTabs) {
     if (!addon.verticalTabSidebarInstances.has(win)) {
       const tabTracker = addon.tabTrackerInstances.get(win);
-      if (tabTracker) {
-        const verticalTabSidebar = new VerticalTabSidebar(win, tabTracker);
+      const groupStore = addon.tabGroupStoreInstances.get(win);
+      const selectionStore = addon.tabSelectionStoreInstances.get(win);
+      if (tabTracker && groupStore && selectionStore) {
+        const verticalTabSidebar = new VerticalTabSidebar(
+          win,
+          tabTracker,
+          groupStore,
+          selectionStore,
+        );
         verticalTabSidebar.init();
         addon.verticalTabSidebarInstances.set(win, verticalTabSidebar);
         ztoolkit.log("VerticalTabSidebar instance created for window");
@@ -76,21 +106,24 @@ function syncWindowFeatures(win: _ZoteroTypes.MainWindow): void {
       addon.verticalTabSidebarInstances.delete(win);
       ztoolkit.log("VerticalTabSidebar instance destroyed for window");
     }
-
-    const tabTracker = addon.tabTrackerInstances.get(win);
-    if (tabTracker) {
-      tabTracker.destroy();
-      addon.tabTrackerInstances.delete(win);
-      ztoolkit.log("TabTrackerService instance destroyed for window");
-    }
   }
 
   if (enableHorizontalTabEnhance) {
     if (!addon.tabEnhanceInstances.has(win)) {
-      const tabEnhance = new TabEnhance(win);
-      tabEnhance.init();
-      addon.tabEnhanceInstances.set(win, tabEnhance);
-      ztoolkit.log("TabEnhance instance created for window");
+      const tabTracker = addon.tabTrackerInstances.get(win);
+      const groupStore = addon.tabGroupStoreInstances.get(win);
+      const selectionStore = addon.tabSelectionStoreInstances.get(win);
+      if (tabTracker && groupStore && selectionStore) {
+        const tabEnhance = new TabEnhance(
+          win,
+          tabTracker,
+          groupStore,
+          selectionStore,
+        );
+        tabEnhance.init();
+        addon.tabEnhanceInstances.set(win, tabEnhance);
+        ztoolkit.log("TabEnhance instance created for window");
+      }
     }
   } else {
     const tabEnhance = addon.tabEnhanceInstances.get(win);
@@ -98,6 +131,26 @@ function syncWindowFeatures(win: _ZoteroTypes.MainWindow): void {
       tabEnhance.destroy();
       addon.tabEnhanceInstances.delete(win);
       ztoolkit.log("TabEnhance instance destroyed for window");
+    }
+  }
+
+  if (!needsSharedTabState) {
+    addon.tabGroupStoreUnsubscribers.get(win)?.();
+    addon.tabGroupStoreUnsubscribers.delete(win);
+
+    const selectionStore = addon.tabSelectionStoreInstances.get(win);
+    selectionStore?.destroy();
+    addon.tabSelectionStoreInstances.delete(win);
+
+    const groupStore = addon.tabGroupStoreInstances.get(win);
+    groupStore?.destroy();
+    addon.tabGroupStoreInstances.delete(win);
+
+    const tabTracker = addon.tabTrackerInstances.get(win);
+    if (tabTracker) {
+      tabTracker.destroy();
+      addon.tabTrackerInstances.delete(win);
+      ztoolkit.log("TabTrackerService instance destroyed for window");
     }
   }
 }
@@ -164,18 +217,27 @@ async function onMainWindowUnload(win: Window): Promise<void> {
     ztoolkit.log("VerticalTabSidebar instance destroyed for window");
   }
 
-  const tabTracker = addon.tabTrackerInstances.get(win);
-  if (tabTracker) {
-    tabTracker.destroy();
-    addon.tabTrackerInstances.delete(win);
-    ztoolkit.log("TabTrackerService instance destroyed for window");
-  }
-
   const tabEnhance = addon.tabEnhanceInstances.get(win);
   if (tabEnhance) {
     tabEnhance.destroy();
     addon.tabEnhanceInstances.delete(win);
     ztoolkit.log("TabEnhance instance destroyed for window");
+  }
+
+  addon.tabGroupStoreUnsubscribers.get(win)?.();
+  addon.tabGroupStoreUnsubscribers.delete(win);
+
+  addon.tabSelectionStoreInstances.get(win)?.destroy();
+  addon.tabSelectionStoreInstances.delete(win);
+
+  addon.tabGroupStoreInstances.get(win)?.destroy();
+  addon.tabGroupStoreInstances.delete(win);
+
+  const tabTracker = addon.tabTrackerInstances.get(win);
+  if (tabTracker) {
+    tabTracker.destroy();
+    addon.tabTrackerInstances.delete(win);
+    ztoolkit.log("TabTrackerService instance destroyed for window");
   }
 
   ztoolkit.unregisterAll();
@@ -195,15 +257,23 @@ function onShutdown(): void {
   });
   addon.verticalTabSidebarInstances.clear();
 
-  addon.tabTrackerInstances.forEach((tabTracker) => {
-    tabTracker.destroy();
-  });
-  addon.tabTrackerInstances.clear();
-
   addon.tabEnhanceInstances.forEach((tabEnhance) => {
     tabEnhance.destroy();
   });
   addon.tabEnhanceInstances.clear();
+
+  addon.tabGroupStoreUnsubscribers.forEach((unsubscribe) => unsubscribe());
+  addon.tabGroupStoreUnsubscribers.clear();
+  addon.tabSelectionStoreInstances.forEach((selectionStore) =>
+    selectionStore.destroy(),
+  );
+  addon.tabSelectionStoreInstances.clear();
+  addon.tabGroupStoreInstances.forEach((groupStore) => groupStore.destroy());
+  addon.tabGroupStoreInstances.clear();
+  addon.tabTrackerInstances.forEach((tabTracker) => {
+    tabTracker.destroy();
+  });
+  addon.tabTrackerInstances.clear();
 
   ztoolkit.unregisterAll();
   addon.data.dialog?.window?.close();
@@ -303,9 +373,9 @@ function getDeferredReaderLoadTabs(
     try {
       const type = (payload as { type?: unknown }).type;
       const title = (payload as { title?: unknown }).title;
-      const itemID = (payload as { data?: { itemID?: unknown; itemId?: unknown } })
-        .data?.itemID ??
-        (payload as { data?: { itemId?: unknown } }).data?.itemId;
+      const itemID =
+        (payload as { data?: { itemID?: unknown; itemId?: unknown } }).data
+          ?.itemID ?? (payload as { data?: { itemId?: unknown } }).data?.itemId;
       return [
         {
           tabId: String(id),
@@ -340,11 +410,12 @@ async function onNotify(
     }
 
     if (isDeferredReaderLoad) {
-      const handled = Array.from(addon.verticalTabSidebarInstances.values()).some(
-        (verticalTabSidebar) =>
-          verticalTabSidebar.handleDeferredReaderLoad(
-            getDeferredReaderLoadTabs(ids, extraData),
-          ),
+      const handled = Array.from(
+        addon.verticalTabSidebarInstances.values(),
+      ).some((verticalTabSidebar) =>
+        verticalTabSidebar.handleDeferredReaderLoad(
+          getDeferredReaderLoadTabs(ids, extraData),
+        ),
       );
       if (handled) {
         return;

@@ -7,24 +7,45 @@ function assert(condition: unknown, message: string) {
 }
 
 describe("sidebarPersistence", () => {
+  let originalItemGet: typeof Zotero.Items.get | null = null;
+
   beforeEach(() => {
-    (globalThis as any).addon = {
-      data: {
-        locale: {
-          current: {
-            formatMessagesSync: () => [{ value: "New Group", attributes: null }],
+    if (!(globalThis as any).addon) {
+      (globalThis as any).addon = {
+        data: {
+          locale: {
+            current: {
+              formatMessagesSync: () => [
+                { value: "New Group", attributes: null },
+              ],
+            },
           },
         },
-      },
-    };
-    (globalThis as any).Zotero = {
-      Items: {
-        get: (id: number) => (id === 1 || id === 2 ? { id } : null),
-      },
-      Prefs: {
-        get: () => null,
-      },
-    };
+      };
+    }
+    if (!(globalThis as any).Zotero) {
+      (globalThis as any).Zotero = {
+        Items: {
+          get: (id: number) => (id === 1 || id === 2 ? { id } : null),
+        },
+        Prefs: {
+          get: () => null,
+        },
+      };
+      return;
+    }
+    originalItemGet = Zotero.Items.get;
+    Zotero.Items.get = ((id: number) =>
+      id === 1 || id === 2
+        ? ({ id } as Zotero.Item)
+        : false) as typeof Zotero.Items.get;
+  });
+
+  afterEach(() => {
+    if (originalItemGet) {
+      Zotero.Items.get = originalItemGet;
+      originalItemGet = null;
+    }
   });
 
   it("drops duplicate groups and unresolved members", () => {
@@ -83,5 +104,22 @@ describe("sidebarPersistence", () => {
       groups[0].members[0].key === "item:1",
       "expected surviving member key to be preserved",
     );
+  });
+
+  it("preserves intentionally empty groups", () => {
+    const groups = sanitizeGroups([
+      {
+        id: "group-empty",
+        name: "Inbox",
+        color: "#112233",
+        collapsed: false,
+        sortMode: "manual",
+        members: [],
+      },
+    ] as any);
+
+    assert(groups.length === 1, "expected empty group to survive restore");
+    assert(groups[0].name === "Inbox", "expected empty group metadata");
+    assert(groups[0].members.length === 0, "expected group to remain empty");
   });
 });

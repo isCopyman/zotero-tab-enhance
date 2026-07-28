@@ -1,5 +1,9 @@
 import { getString } from "../../utils/locale";
-import { getGroupColorPalette, getJSONPref, setJSONPref } from "../../utils/prefs";
+import {
+  getGroupColorPalette,
+  getJSONPref,
+  setJSONPref,
+} from "../../utils/prefs";
 import TabGroupStore from "./groupStore";
 import {
   RestoredSidebarState,
@@ -12,7 +16,6 @@ import { SidebarState, VirtualGroup } from "./types";
 
 export function restoreSidebarState(options: {
   searchInput?: HTMLInputElement;
-  groupStore: TabGroupStore;
 }): RestoredSidebarState {
   const sidebarState = getJSONPref<Partial<SidebarState>>(
     SIDEBAR_PREF_KEYS.SIDEBAR_STATE,
@@ -46,20 +49,27 @@ export function restoreSidebarState(options: {
     viewMode = sidebarState.viewMode;
   }
 
-  const groups = sanitizeGroups(
-    getJSONPref<VirtualGroup[]>(SIDEBAR_PREF_KEYS.GROUPS_STATE, []),
-  );
-  if (groups.length > 0) {
-    options.groupStore.setGroups(groups);
-  }
+  const selectedKeys = Array.isArray(sidebarState.selectedKeys)
+    ? sidebarState.selectedKeys.filter(
+        (key): key is string => typeof key === "string" && Boolean(key.trim()),
+      )
+    : [];
 
   return {
     collapsed,
     expandedWidth,
     searchQuery,
+    selectedKeys,
     viewMode,
-    groups,
   };
+}
+
+export function restoreGroupsState(groupStore: TabGroupStore): VirtualGroup[] {
+  const groups = sanitizeGroups(
+    getJSONPref<VirtualGroup[]>(SIDEBAR_PREF_KEYS.GROUPS_STATE, []),
+  );
+  groupStore.setGroups(groups);
+  return groups;
 }
 
 export function persistSidebarState(state: SidebarStateSnapshot): void {
@@ -115,9 +125,7 @@ export function sanitizeGroups(groups: VirtualGroup[]): VirtualGroup[] {
       }
 
       const memberKey =
-        typeof member.key === "string" && member.key.trim()
-          ? member.key
-          : null;
+        typeof member.key === "string" && member.key.trim() ? member.key : null;
       if (!memberKey) {
         return [];
       }
@@ -130,7 +138,8 @@ export function sanitizeGroups(groups: VirtualGroup[]): VirtualGroup[] {
               : `restored-member-${groupIndex}-${memberIndex}`,
           key: memberKey,
           sourceTabKey:
-            typeof member.sourceTabKey === "string" && member.sourceTabKey.trim()
+            typeof member.sourceTabKey === "string" &&
+            member.sourceTabKey.trim()
               ? member.sourceTabKey
               : null,
           tabId:
@@ -149,7 +158,8 @@ export function sanitizeGroups(groups: VirtualGroup[]): VirtualGroup[] {
           parentItemID,
           isOpen: Boolean(member.isOpen),
           openedAt:
-            typeof member.openedAt === "number" && Number.isFinite(member.openedAt)
+            typeof member.openedAt === "number" &&
+            Number.isFinite(member.openedAt)
               ? member.openedAt
               : null,
           iconKey:
@@ -159,10 +169,6 @@ export function sanitizeGroups(groups: VirtualGroup[]): VirtualGroup[] {
         },
       ];
     });
-
-    if (!normalizedMembers.length) {
-      return [];
-    }
 
     return [
       {
@@ -174,7 +180,9 @@ export function sanitizeGroups(groups: VirtualGroup[]): VirtualGroup[] {
         color:
           typeof group.color === "string" && group.color.trim()
             ? group.color
-            : getGroupColorPalette()[groupIndex % getGroupColorPalette().length],
+            : getGroupColorPalette()[
+                groupIndex % getGroupColorPalette().length
+              ],
         collapsed: Boolean(group.collapsed),
         sortMode:
           group.sortMode === "recent" ||

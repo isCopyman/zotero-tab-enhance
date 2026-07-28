@@ -2,6 +2,10 @@ import { ZoteroToolkit } from "zotero-plugin-toolkit";
 import { getString } from "../utils/locale";
 import TabCommandController from "./verticalTabs/tabCommands";
 import { getPref } from "../utils/prefs";
+import HorizontalTabGroups from "./horizontalTabGroups";
+import TabGroupStore from "./verticalTabs/groupStore";
+import TabSelectionStore from "./verticalTabs/selectionStore";
+import TabTrackerService from "./verticalTabs/tabTracker";
 
 interface TabInfo {
   tabId: string | null;
@@ -38,8 +42,14 @@ export default class TabEnhance {
   private ztoolkit: ZoteroToolkit = ztoolkit;
   private availableMenuItems: MenuItemConfig[] = [];
   private commandController: TabCommandController;
+  private horizontalTabGroups: HorizontalTabGroups;
 
-  constructor(window: _ZoteroTypes.MainWindow) {
+  constructor(
+    window: _ZoteroTypes.MainWindow,
+    tracker: TabTrackerService,
+    private readonly groupStore: TabGroupStore,
+    selectionStore: TabSelectionStore,
+  ) {
     this.window = window;
     if (!window.document) {
       throw new Error("Document is not available on the provided window.");
@@ -47,6 +57,12 @@ export default class TabEnhance {
     this.document = window.document;
     this.initialized = false;
     this.commandController = new TabCommandController(window);
+    this.horizontalTabGroups = new HorizontalTabGroups(
+      window,
+      tracker,
+      groupStore,
+      selectionStore,
+    );
   }
 
   public init(): void {
@@ -57,6 +73,7 @@ export default class TabEnhance {
     this.registerEventHandlers();
     this.removeAllEventListeners();
     this.attachEventListeners();
+    this.horizontalTabGroups.init();
     this.initialized = true;
     this.ztoolkit.log("TabEnhance module initialized successfully");
   }
@@ -67,6 +84,7 @@ export default class TabEnhance {
       return;
     }
     this.removeAllEventListeners();
+    this.horizontalTabGroups.destroy();
     this.initialized = false;
     this.ztoolkit.log("TabEnhance module destroyed successfully");
   }
@@ -74,6 +92,9 @@ export default class TabEnhance {
   private registerEventHandlers() {
     this.handleContextMenuEvent = (event: Event) => {
       this.lastClickedTabInfo = this.getSelectedTabInfo(event.target);
+      this.horizontalTabGroups.prepareContextTarget(
+        this.lastClickedTabInfo?.tabId ?? null,
+      );
     };
 
     this.handlepopupshowingEvent = (event: Event) => {
@@ -139,11 +160,11 @@ export default class TabEnhance {
     const menupopup = element as Element;
 
     this.updateAvailableMenuItems(tabInfo);
-    const groups = this.getAvailableGroups();
-    const sidebar = addon.verticalTabSidebarInstances.get(this.window);
-
-    if (!sidebar && this.availableMenuItems.length === 0 && groups.length === 0)
+    const targetTabs = this.horizontalTabGroups.getTargetTabs(tabInfo.tabId);
+    if (!targetTabs.length) {
       return;
+    }
+    const groups = this.getAvailableGroups(targetTabs);
 
     menupopup.appendChild(
       this.ztoolkit.createXULElement(this.document, "menuseparator"),
@@ -153,28 +174,35 @@ export default class TabEnhance {
       this.addMenuItemToPopup(menupopup, config);
     });
 
-    if (sidebar) {
-      this.addMenuItemToPopup(menupopup, {
-        id: "create-group",
-        label: getString("create-group"),
-        handler: () => {
-          const groupName = this.window.prompt(
-            getString("group-name-prompt"),
-            tabInfo.tabTitle ?? getString("new-group"),
-          );
-          if (groupName === null) {
-            return;
-          }
-          sidebar.createGroupFromOpenTab(
-            tabInfo.tabId,
-            groupName.trim() || getString("new-group"),
-          );
-        },
-      });
-    }
+    this.addMenuItemToPopup(menupopup, {
+      id: "move-to-new-group",
+      label: getString("move-to-new-group"),
+      handler: () => {
+        const groupName = this.window.prompt(
+          getString("group-name-prompt"),
+          tabInfo.tabTitle ?? getString("new-group"),
+        );
+        if (groupName === null) {
+          return;
+        }
+        this.horizontalTabGroups.createGroupForTarget(
+          tabInfo.tabId,
+          groupName.trim() || getString("new-group"),
+        );
+      },
+    });
 
     if (groups.length > 0) {
       this.addGroupSubmenuToPopup(menupopup, tabInfo, groups);
+    }
+    if (this.horizontalTabGroups.targetIncludesGroupedTab(tabInfo.tabId)) {
+      this.addMenuItemToPopup(menupopup, {
+        id: "remove-from-group",
+        label: getString("remove-from-group"),
+        handler: () => {
+          this.horizontalTabGroups.removeTargetFromGroups(tabInfo.tabId);
+        },
+      });
     }
   }
 
@@ -195,7 +223,7 @@ export default class TabEnhance {
     groups: GroupMenuItemConfig[],
   ) {
     const menu = this.ztoolkit.createXULElement(this.document, "menu");
-    menu.setAttribute("label", getString("add-to-group"));
+    menu.setAttribute("label", getString("move-to-group"));
 
     const popup = this.ztoolkit.createXULElement(this.document, "menupopup");
     groups.forEach((group) => {
@@ -206,8 +234,7 @@ export default class TabEnhance {
       menuItem.setAttribute("label", group.name);
       menuItem.setAttribute("style", `color:${group.color};`);
       menuItem.addEventListener("command", () => {
-        const sidebar = addon.verticalTabSidebarInstances.get(this.window);
-        sidebar?.addOpenTabToGroup(tabInfo.tabId, group.id);
+        this.horizontalTabGroups.assignTargetToGroup(tabInfo.tabId, group.id);
       });
       popup.appendChild(menuItem);
     });
@@ -216,13 +243,10 @@ export default class TabEnhance {
     element.appendChild(menu);
   }
 
-  private getAvailableGroups(): GroupMenuItemConfig[] {
-    const sidebar = addon.verticalTabSidebarInstances.get(this.window);
-    if (!sidebar) {
-      return [];
-    }
-
-    return sidebar.getGroupsForContextMenu().map((group) => ({
+  private getAvailableGroups(
+    tabs: ReturnType<HorizontalTabGroups["getTargetTabs"]>,
+  ): GroupMenuItemConfig[] {
+    return this.groupStore.getAssignableGroups(tabs).map((group) => ({
       id: group.id,
       name: group.name,
       color: group.color,
