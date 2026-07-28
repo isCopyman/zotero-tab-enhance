@@ -280,6 +280,37 @@
   transform: scaleY(1);
 }
 
+.tab-enhance-vertical-group.is-group-drop-before::after,
+.tab-enhance-vertical-group.is-group-drop-after::after {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  left: 8px;
+  right: 8px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, #f6b433 10%, transparent) 0%,
+    color-mix(in srgb, #f6b433 82%, white) 16%,
+    #f6b433 50%,
+    color-mix(in srgb, #f6b433 82%, white) 84%,
+    color-mix(in srgb, #f6b433 10%, transparent) 100%
+  );
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, #f6b433 32%, transparent),
+    0 2px 8px color-mix(in srgb, #f6b433 26%, transparent);
+  pointer-events: none;
+}
+
+.tab-enhance-vertical-group.is-group-drop-before::after {
+  top: -6px;
+}
+
+.tab-enhance-vertical-group.is-group-drop-after::after {
+  bottom: -6px;
+}
+
 .tab-enhance-vertical-tabs-sidebar.is-dark-theme
   .tab-enhance-vertical-group::before {
   background: linear-gradient(

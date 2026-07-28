@@ -220,7 +220,9 @@ export function resolveGroupHeaderDropTargetFromPoint(
   }
 
   const groups = Array.from(
-    listContainer.querySelectorAll(".tab-enhance-vertical-group[data-group-id]"),
+    listContainer.querySelectorAll(
+      ".tab-enhance-vertical-group[data-group-id]",
+    ),
   ) as HTMLDivElement[];
   if (!groups.length) {
     return null;
@@ -247,7 +249,10 @@ export function resolveGroupHeaderDropTargetFromPoint(
     const groupRect = group.getBoundingClientRect();
     const headerRect = header.getBoundingClientRect();
     const headerMidY = headerRect.top + headerRect.height / 2;
-    const footerZoneTop = Math.max(headerRect.bottom + 12, groupRect.bottom - 16);
+    const footerZoneTop = Math.max(
+      headerRect.bottom + 12,
+      groupRect.bottom - 16,
+    );
 
     if (clientY >= groupRect.top && clientY <= groupRect.bottom) {
       if (clientY <= headerMidY) {
@@ -331,6 +336,22 @@ export function updateDropIndicator(
     }
   });
 
+  const groups = listContainer.querySelectorAll(
+    ".tab-enhance-vertical-group[data-group-id]",
+  );
+  groups.forEach((node: Element) => {
+    const group = node as HTMLElement;
+    const isTarget = group.dataset.groupId === dragState.dragOverHeaderGroupId;
+    group.classList.toggle(
+      "is-group-drop-before",
+      isTarget && dragState.dragOverPosition === "before",
+    );
+    group.classList.toggle(
+      "is-group-drop-after",
+      isTarget && dragState.dragOverPosition === "after",
+    );
+  });
+
   const placeholders = Array.from(
     listContainer.querySelectorAll(".tab-enhance-vertical-tab-placeholder"),
   ) as HTMLElement[];
@@ -351,15 +372,8 @@ export function updateDropIndicator(
   }
 
   if (dragState.dragOverHeaderGroupId) {
-    const group = findElementByData(
-      listContainer,
-      ".tab-enhance-vertical-group[data-group-id]",
-      "groupId",
-      dragState.dragOverHeaderGroupId,
-    );
-    if (!insertAtPosition(group, placeholder, dragState.dragOverPosition)) {
-      placeholder.remove();
-    }
+    placeholders.forEach((item) => item.remove());
+    placeholder.remove();
     return;
   }
 
@@ -412,7 +426,9 @@ export function updateDropIndicator(
       (node) =>
         (node as HTMLElement).dataset.tabKey === dragState.dragOverTabKey,
     ) as HTMLElement | undefined;
-    if (!insertAtPosition(tab ?? null, placeholder, dragState.dragOverPosition)) {
+    if (
+      !insertAtPosition(tab ?? null, placeholder, dragState.dragOverPosition)
+    ) {
       placeholder.remove();
     }
     return;
