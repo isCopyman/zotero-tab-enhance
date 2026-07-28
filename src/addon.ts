@@ -5,6 +5,8 @@ import TabEnhance from "./modules/tabEnhance";
 import ItemMenuEnhance from "./modules/itemMenuEnhance";
 import VerticalTabSidebar from "./modules/verticalTabs/sidebar";
 import TabTrackerService from "./modules/verticalTabs/tabTracker";
+import TabGroupStore from "./modules/verticalTabs/groupStore";
+import TabSelectionStore from "./modules/verticalTabs/selectionStore";
 import { createZToolkit } from "./utils/ztoolkit";
 
 class Addon {
@@ -32,6 +34,9 @@ class Addon {
   public tabEnhanceInstances: Map<Window, TabEnhance>;
   public itemMenuEnhanceInstances: Map<Window, ItemMenuEnhance>;
   public tabTrackerInstances: Map<Window, TabTrackerService>;
+  public tabGroupStoreInstances: Map<Window, TabGroupStore>;
+  public tabSelectionStoreInstances: Map<Window, TabSelectionStore>;
+  public tabGroupStoreUnsubscribers: Map<Window, () => void>;
   public verticalTabSidebarInstances: Map<Window, VerticalTabSidebar>;
 
   constructor() {
@@ -47,6 +52,9 @@ class Addon {
     this.tabEnhanceInstances = new Map();
     this.itemMenuEnhanceInstances = new Map();
     this.tabTrackerInstances = new Map();
+    this.tabGroupStoreInstances = new Map();
+    this.tabSelectionStoreInstances = new Map();
+    this.tabGroupStoreUnsubscribers = new Map();
     this.verticalTabSidebarInstances = new Map();
   }
 }

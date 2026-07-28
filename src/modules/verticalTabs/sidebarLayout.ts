@@ -10,7 +10,7 @@ type MountSidebarLayoutOptions = {
   window: _ZoteroTypes.MainWindow;
   document: Document;
   onToggleCollapsed: () => void;
-  onCreateGroupFromUngroupedTabs: () => void;
+  onCreateGroup: () => void;
   onSearchInput: (value: string) => void;
   onViewModeChange: (mode: SidebarViewMode) => void;
   onListDragOver: (event: DragEvent) => void;
@@ -83,7 +83,7 @@ export function mountSidebarLayout(
       classList: ["tab-enhance-vertical-tabs-create-group"],
       properties: {
         textContent: "+",
-        title: getString("create-group-from-selection"),
+        title: getString("add-group"),
       },
       listeners: [
         {
@@ -91,7 +91,7 @@ export function mountSidebarLayout(
           listener: (event: Event) => {
             event.preventDefault();
             event.stopPropagation();
-            options.onCreateGroupFromUngroupedTabs();
+            options.onCreateGroup();
           },
         },
       ],
@@ -336,9 +336,7 @@ function isDarkZoteroTheme(
     return false;
   }
 
-  const colorSchemeQuery = window.matchMedia?.(
-    "(prefers-color-scheme: dark)",
-  );
+  const colorSchemeQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
   if (colorSchemeQuery) {
     return colorSchemeQuery.matches;
   }

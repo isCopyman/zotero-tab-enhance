@@ -83,12 +83,13 @@ Before changing code, AGENT should first identify which layer is being touched: 
 ### Module map
 
 - `src/index.ts`: runtime entry. Creates the global add-on singleton and exposes shared globals.
-- `src/addon.ts`: add-on state container. Holds global config, toolkit instance, and per-window feature instances.
-- `src/hooks.ts`: lifecycle and orchestration layer. Handles startup/shutdown, main-window load/unload, notifier registration, preference events, tab-notifier-triggered reconciles, and feature enable/disable syncing.
-- `src/modules/tabEnhance.ts`: horizontal tab enhancement module. Injects extra context-menu actions for tabs.
+- `src/addon.ts`: add-on state container. Holds global config, toolkit instance, per-window feature instances, and the shared per-window tab tracker, group store, and selection store.
+- `src/hooks.ts`: lifecycle and orchestration layer. Handles startup/shutdown, main-window load/unload, notifier registration, preference events, tab-notifier-triggered reconciles, feature enable/disable syncing, shared store ownership, and centralized group persistence.
+- `src/modules/tabEnhance.ts`: horizontal tab enhancement coordinator. Injects extra context-menu actions and delegates native-strip grouping to `horizontalTabGroups.ts`.
+- `src/modules/horizontalTabGroups.ts`: native horizontal-strip group view. Renders group chips and frames, handles collapse/rename/color/drag actions, and applies shared multi-selection to horizontal tabs.
 - `src/modules/itemMenuEnhance.ts`: Zotero item context-menu module. Adds item-list actions that open selected items or attachments and place the resulting reader tabs into vertical-tab groups.
 - `src/modules/preferenceScript.ts`: preferences pane integration. Registers the preference pane, binds preference controls, and syncs UI state.
-- `src/modules/verticalTabs/sidebar.ts`: vertical tabs coordinator. Owns lifecycle wiring, subscriptions, global listeners, render scheduling, inline group-name edit flow, grouped-member reopen flow, and delegates layout/persistence/render/menu/drag helpers.
+- `src/modules/verticalTabs/sidebar.ts`: vertical tabs coordinator. Owns lifecycle wiring, subscriptions, global listeners, render scheduling, inline group-name edit flow, grouped-member reopen flow, and delegates layout/persistence/render/menu/drag helpers. It consumes the shared group and selection stores supplied by `hooks.ts`.
 - `src/modules/verticalTabs/sidebarCommon.ts`: shared vertical-sidebar constants and internal types for layout, drag state, persisted state, and menu/view coordination.
 - `src/modules/verticalTabs/sidebarLayout.ts`: sidebar DOM mount/unmount helper. Creates the sidebar shell, splitter, search input, view switcher, and context-menu host elements.
 - `src/modules/verticalTabs/sidebarPersistence.ts`: sidebar persistence helper. Restores and persists sidebar UI state and group snapshots, and sanitizes restored group/member payloads.
@@ -96,7 +97,8 @@ Before changing code, AGENT should first identify which layer is being touched: 
 - `src/modules/verticalTabs/sidebarDrag.ts`: sidebar drag-and-drop helper. Owns drag-state shape plus no-op detection, drop-target resolution, and drop commit helpers.
 - `src/modules/verticalTabs/sidebarView.ts`: sidebar renderer. Owns aggregate/default view rendering, row/group DOM creation, search/display formatting, and display-metadata cache helpers.
 - `src/modules/verticalTabs/tabTracker.ts`: tab tracking service. Reads Zotero runtime tab state, normalizes tab snapshots, and notifies subscribers.
-- `src/modules/verticalTabs/groupStore.ts`: in-memory group state manager. Owns group creation, membership, ungrouped-tab filtering, reordering, collapse state, and synchronization with tracked tabs.
+- `src/modules/verticalTabs/groupStore.ts`: shared in-memory group state manager. Owns exclusive open-tab assignment, empty and populated group creation, membership, eligible move targets, ungrouped-tab filtering, reordering, collapse state, and synchronization with tracked tabs.
+- `src/modules/verticalTabs/selectionStore.ts`: shared open-tab selection manager. Owns Ctrl/Cmd toggles, Shift ranges, selection anchors, context-target batch resolution, and cleanup when tabs close.
 - `src/modules/verticalTabs/tabCommands.ts`: command adapter for native tab operations such as select, close, move, reload, show in filesystem, and copy reference.
 - `src/modules/verticalTabs/collapsible.ts`: helper logic for collapsible group UI state and measured heights.
 - `src/modules/verticalTabs/types.ts`: shared types and constants for the vertical-tabs subsystem.
@@ -119,10 +121,17 @@ Before changing code, AGENT should first identify which layer is being touched: 
 - When changing feature behavior, check whether the change belongs in `src/modules/*`, `src/utils/*`, and shipped assets under `addon/`.
 - When changing preferences, update both the preference logic in `src/modules/preferenceScript.ts` / `src/utils/prefs.ts` and the corresponding UI or locale assets in `addon/`.
 - When changing vertical tab behavior, review the full chain: `tabTracker.ts`, `groupStore.ts`, `sidebar.ts`, `sidebarLayout.ts`, `sidebarPersistence.ts`, `sidebarMenu.ts`, `sidebarDrag.ts`, `sidebarView.ts`, `tabCommands.ts`, related types, and CSS.
+- Horizontal and vertical tabs are two views over the same per-window `TabGroupStore` and `TabSelectionStore`. Preserve this identity and ensure actions from either view update the shared stores instead of maintaining parallel state.
+- An open tab belongs to at most one group. All create, assign, move, drag, and batch operations must preserve this invariant so horizontal runs and vertical groups remain coherent. Empty groups are intentional persistent containers and are removed only by explicit dissolve.
+- The standalone `Zotero Tab Groups` add-on (`tabgroups@shourovj.github.io`, runtime global `Zotero.TabGroups`) conflicts with this add-on's integrated horizontal layer. Keep the startup and delayed conflict guards in `horizontalTabGroups.ts`; when detected, this add-on must restore native tab decorations and detach its horizontal observer.
+- Horizontal tab decoration runs against Zotero's React-owned DOM. Pause the `MutationObserver` during synchronous class/style writes and avoid same-value writes so the observer cannot form a requestAnimationFrame feedback loop.
+- Horizontal reconciliation and decoration must build one per-pass tab/group lookup snapshot. Avoid calling `findGroupForTab` or cloning the complete group list inside native-tab or DOM-node loops; large tab sets otherwise amplify into quadratic work.
 - When changing sidebar rendering or display formatting, prefer edits in `sidebarView.ts`; only touch `sidebar.ts` if the change affects orchestration, lifecycle, or cross-module state flow.
 - When changing sidebar persistence or restored-state shape, update `sidebarPersistence.ts` together with any preference defaults, tests, and this file if responsibilities change again.
 - When changing sidebar menu or drag behavior, keep `sidebarMenu.ts` and `sidebarDrag.ts` focused on isolated UI mechanics instead of re-expanding `sidebar.ts`.
-- The vertical sidebar header `+` button groups all currently ungrouped open tabs into one new group; the tab context-menu "Create Group" action remains the single-tab group creation path. Keep these behaviors separate when changing group creation.
+- The vertical sidebar header `+` button creates an empty named group. Horizontal and vertical tab context menus use the same ownership language: "Move to New Group", "Move to Group", and, when applicable, "Remove from Group". These actions use the effective shared selection when the target is selected, or only the target tab otherwise.
+- Open-tab context-menu commands follow the same effective-selection rule as grouping: close, copy reference, show in filesystem, and reload apply to the full shared selection when the context target is selected, or only to the target otherwise. Direct controls such as a row's close button remain intentionally single-target; closed virtual group members and group-header commands retain their own member- or group-scoped behavior.
+- When Zotero's active horizontal tab changes, the vertical sidebar follows it without stealing keyboard focus: it expands the owning group in the default view, scrolls the matching live row into view, and briefly highlights it. Respect an active search or aggregate view rather than clearing the user's filter.
 - Dragging a vertical group member onto another visible member row inserts before/after that row; dragging it onto another group header appends it to that group. Dragging an ungrouped visible tab onto a group member/header adds it to that group, and dragging an open group member onto the ungrouped tab list removes it from its group and repositions the open tab there. Keep duplicate-member targets and closed-member-to-ungrouped targets as no-ops that clear the drag indicator.
 - The Zotero item context-menu group actions live in `itemMenuEnhance.ts` and delegate actual opening/grouping to `VerticalTabSidebar`; keep item-menu UI separate from tab context-menu UI.
 - When changing user-visible text, update locale files under `addon/locale/`.

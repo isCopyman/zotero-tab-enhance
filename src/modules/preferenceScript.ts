@@ -76,15 +76,15 @@ function bindPrefEvents() {
   });
 
   DISPLAY_SELECT_CONFIG.forEach(({ id, key }) => {
-    const select = prefsWindow.document.getElementById(
+    const menuList = prefsWindow.document.getElementById(
       id,
-    ) as HTMLSelectElement | null;
-    if (!select) {
+    ) as XULMenuListElement | null;
+    if (!menuList) {
       return;
     }
-    select.value = String(getPref(key));
-    select.addEventListener("change", () => {
-      setPref(key, select.value as never);
+    menuList.value = String(getPref(key));
+    menuList.addEventListener("command", () => {
+      setPref(key, menuList.value as never);
       void addon.hooks.onPrefsEvent("displayPrefsChanged", {});
     });
   });
@@ -123,9 +123,7 @@ function bindPrefEvents() {
 function syncPrefControls(window: Window) {
   PREF_CONTROL_CONFIG.forEach(({ id, key }) => {
     const checkbox = window.document.getElementById(id) as
-      | HTMLInputElement
-      | XULCheckboxElement
-      | null;
+      HTMLInputElement | XULCheckboxElement | null;
     if (!checkbox) {
       return;
     }
@@ -136,13 +134,13 @@ function syncPrefControls(window: Window) {
   });
 
   DISPLAY_SELECT_CONFIG.forEach(({ id, key }) => {
-    const select = window.document.getElementById(
+    const menuList = window.document.getElementById(
       id,
-    ) as HTMLSelectElement | null;
-    if (!select) {
+    ) as XULMenuListElement | null;
+    if (!menuList) {
       return;
     }
-    select.value = String(getPref(key));
+    menuList.value = String(getPref(key));
   });
 
   GROUP_COLOR_INPUT_CONFIG.forEach(({ id, key }) => {
