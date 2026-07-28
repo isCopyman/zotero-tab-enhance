@@ -15,8 +15,10 @@ Tab Enhance adds synchronized horizontal and vertical tab grouping, multi-select
 - **One shared group model**: the native horizontal strip and vertical sidebar share group names, colors, members, and collapse state; changes in either view immediately appear in the other.
 - **Horizontal group chips**: Edge-style group labels and colored frames appear in Zotero's native tab strip, with collapse, rename, recolor, drag-to-group, and dissolve actions.
 - **Cross-view multi-selection**: use `Ctrl` (`Cmd` on macOS) for non-contiguous selection and `Shift` for range selection. The selection is shown in both tab views.
-- **Exclusive batch grouping**: a tab belongs to at most one group. After right-clicking a selected tab, Move to New Group, Move to Group, and Remove from Group apply to all selected tabs.
+- **Consistent batch commands**: a tab belongs to at most one group. After right-clicking a selected tab, close, reload, copy reference, show in file manager, and every group move/remove command apply to all selected tabs.
 - **Explicit group creation**: the sidebar `+` creates an empty group. Empty groups persist until explicitly dissolved and remain available as drop targets.
+- **Follow the active tab**: after switching tabs in the horizontal strip, the sidebar expands its group, scrolls the matching row into view, and briefly highlights it without stealing keyboard focus.
+- **No artificial tab limit**: the add-on imposes no maximum tab count. Practical capacity depends on Zotero and available device resources, while group lookup and rendering use indexed passes for large tab sets.
 
 ### Enhanced context menu for horizontal tabs
 
