@@ -25,6 +25,12 @@ interface GroupRun {
   nodes: HTMLElement[];
 }
 
+interface TabLookupSnapshot {
+  openTabs: TrackedTab[];
+  trackedByTabId: Map<string, TrackedTab>;
+  groupsByTabKey: Map<string, VirtualGroup>;
+}
+
 const PILL_GAP = 6;
 
 export default class HorizontalTabGroups {
@@ -292,11 +298,30 @@ export default class HorizontalTabGroups {
     return this.getOpenTabs().find((tab) => tab.tabId === tabId) ?? null;
   }
 
-  private groupRuns(): GroupRun[] {
+  private createLookupSnapshot(): TabLookupSnapshot {
+    const openTabs = this.getOpenTabs();
+    return {
+      openTabs,
+      trackedByTabId: new Map(
+        openTabs
+          .filter((tab): tab is TrackedTab & { tabId: string } =>
+            Boolean(tab.tabId),
+          )
+          .map((tab) => [tab.tabId, tab]),
+      ),
+      groupsByTabKey: this.groupStore.getGroupAssignments(openTabs),
+    };
+  }
+
+  private groupRuns(
+    lookup: TabLookupSnapshot = this.createLookupSnapshot(),
+  ): GroupRun[] {
     const runs = new Map<string, GroupRun>();
     this.getNativeTabs().forEach((nativeTab) => {
-      const tracked = this.getTrackedTab(nativeTab.id);
-      const group = tracked ? this.groupStore.findGroupForTab(tracked) : null;
+      const tracked = lookup.trackedByTabId.get(nativeTab.id) ?? null;
+      const group = tracked
+        ? (lookup.groupsByTabKey.get(tracked.key) ?? null)
+        : null;
       if (!group) {
         return;
       }
@@ -360,25 +385,36 @@ export default class HorizontalTabGroups {
       return;
     }
     const tabs = this.getNativeTabs();
-    const emitted = new Set<string>();
-    const target: NativeTab[] = [];
-
+    const lookup = this.createLookupSnapshot();
+    const groupIdByTabId = new Map<string, string>();
+    const tabsByGroupId = new Map<string, NativeTab[]>();
     tabs.forEach((tab) => {
-      if (emitted.has(tab.id)) {
-        return;
-      }
-      const group = this.getGroupForTabId(tab.id);
+      const tracked = lookup.trackedByTabId.get(tab.id);
+      const group = tracked
+        ? lookup.groupsByTabKey.get(tracked.key)
+        : undefined;
       if (!group) {
-        target.push(tab);
-        emitted.add(tab.id);
         return;
       }
-      tabs.forEach((candidate) => {
-        if (this.getGroupForTabId(candidate.id)?.id === group.id) {
-          target.push(candidate);
-          emitted.add(candidate.id);
-        }
-      });
+      groupIdByTabId.set(tab.id, group.id);
+      const groupedTabs = tabsByGroupId.get(group.id) ?? [];
+      groupedTabs.push(tab);
+      tabsByGroupId.set(group.id, groupedTabs);
+    });
+
+    const emittedGroups = new Set<string>();
+    const target: NativeTab[] = [];
+    tabs.forEach((tab) => {
+      const groupId = groupIdByTabId.get(tab.id);
+      if (!groupId) {
+        target.push(tab);
+        return;
+      }
+      if (emittedGroups.has(groupId)) {
+        return;
+      }
+      emittedGroups.add(groupId);
+      target.push(...(tabsByGroupId.get(groupId) ?? []));
     });
 
     this.reordering = true;
@@ -398,7 +434,8 @@ export default class HorizontalTabGroups {
     tabId: string | null,
     sourceGroupId: string | null,
   ): void {
-    const tracked = this.getTrackedTab(tabId);
+    const lookup = this.createLookupSnapshot();
+    const tracked = tabId ? (lookup.trackedByTabId.get(tabId) ?? null) : null;
     if (!tabId || !tracked) {
       return;
     }
@@ -413,7 +450,10 @@ export default class HorizontalTabGroups {
       if (tab.id === tabId) {
         return;
       }
-      const group = this.getGroupForTabId(tab.id);
+      const candidate = lookup.trackedByTabId.get(tab.id);
+      const group = candidate
+        ? lookup.groupsByTabKey.get(candidate.key)
+        : undefined;
       if (!group) {
         return;
       }
@@ -464,7 +504,8 @@ export default class HorizontalTabGroups {
     if (!this.container || !this.overlay) {
       return;
     }
-    const runs = this.groupRuns();
+    const lookup = this.createLookupSnapshot();
+    const runs = this.groupRuns(lookup);
     runs.forEach((run) => {
       if (run.group.collapsed && run.tabs.some((tab) => tab.selected)) {
         this.groupStore.setCollapsed(run.group.id, false);
@@ -480,8 +521,12 @@ export default class HorizontalTabGroups {
       .querySelectorAll<HTMLElement>(".tab[data-id]")
       .forEach((node: HTMLElement) => {
         const tabId = node.dataset.id ?? null;
-        const tracked = this.getTrackedTab(tabId);
-        const group = tracked ? this.groupStore.findGroupForTab(tracked) : null;
+        const tracked = tabId
+          ? (lookup.trackedByTabId.get(tabId) ?? null)
+          : null;
+        const group = tracked
+          ? (lookup.groupsByTabKey.get(tracked.key) ?? null)
+          : null;
         const isMultiSelected = Boolean(
           tracked && selectedKeys.has(tracked.key) && selectedKeys.size > 1,
         );

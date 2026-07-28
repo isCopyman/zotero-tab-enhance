@@ -59,8 +59,8 @@ function makeMember(
   };
 }
 
-describe("TabGroupStore", () => {
-  beforeEach(() => {
+describe("TabGroupStore", function () {
+  beforeEach(function () {
     if (!(globalThis as any).ztoolkit) {
       (globalThis as any).ztoolkit = {
         log: () => undefined,
@@ -75,7 +75,7 @@ describe("TabGroupStore", () => {
     }
   });
 
-  it("filters grouped tabs from the ungrouped tab list", () => {
+  it("filters grouped tabs from the ungrouped tab list", function () {
     const groupedTab = makeTab({
       key: "tab:1",
       tabId: "1",
@@ -104,7 +104,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("filters grouped tabs when member and tab keys are equivalent aliases", () => {
+  it("filters grouped tabs when member and tab keys are equivalent aliases", function () {
     const groupedTab = makeTab({
       key: "tab:reader-attachment",
       tabId: "reader-attachment",
@@ -145,7 +145,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("creates one group containing all requested tabs", () => {
+  it("creates one group containing all requested tabs", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     const firstTab = makeTab({
       key: "tab:1",
@@ -173,7 +173,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("keeps single-tab group creation available", () => {
+  it("keeps single-tab group creation available", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     const group = store.createGroupFromTab(
       makeTab({
@@ -189,7 +189,7 @@ describe("TabGroupStore", () => {
     assert(group.members[0].key === "item:1", "expected source tab member");
   });
 
-  it("creates and preserves an empty group until it is dissolved", () => {
+  it("creates and preserves an empty group until it is dissolved", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     const group = store.createEmptyGroup("Inbox");
 
@@ -205,7 +205,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("marks a grouped member virtual when its tracked tab closes", () => {
+  it("marks a grouped member virtual when its tracked tab closes", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     store.setGroups([
       makeGroup({
@@ -225,7 +225,7 @@ describe("TabGroupStore", () => {
     assert(member.tabId === null, "expected closed member tab id cleared");
   });
 
-  it("reorders groups around the requested target position", () => {
+  it("reorders groups around the requested target position", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     store.setGroups([
       makeGroup({ id: "group-1", members: [makeMember({ id: "member-1" })] }),
@@ -248,7 +248,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("moves a member before a target member in another group", () => {
+  it("moves a member before a target member in another group", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     store.setGroups([
       makeGroup({
@@ -280,7 +280,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("moves a member after a target member in another group", () => {
+  it("moves a member after a target member in another group", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     store.setGroups([
       makeGroup({
@@ -312,7 +312,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("keeps move-to-group append behavior without a target member", () => {
+  it("keeps move-to-group append behavior without a target member", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     store.setGroups([
       makeGroup({
@@ -340,7 +340,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("adds an ungrouped tab before a target member", () => {
+  it("adds an ungrouped tab before a target member", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     store.setGroups([
       makeGroup({
@@ -367,7 +367,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("adds an ungrouped tab after a target member", () => {
+  it("adds an ungrouped tab after a target member", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     store.setGroups([
       makeGroup({
@@ -394,7 +394,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("assigns an open tab to exactly one shared group", () => {
+  it("assigns an open tab to exactly one shared group", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     const tab = makeTab({ key: "tab:1", tabId: "1", itemID: 1 });
     store.setGroups([
@@ -424,7 +424,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("omits only a group that already contains the full selection", () => {
+  it("omits only a group that already contains the full selection", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     const firstTab = makeTab({ key: "tab:1", tabId: "1", itemID: 1 });
     const secondTab = makeTab({ key: "tab:2", tabId: "2", itemID: 2 });
@@ -452,7 +452,7 @@ describe("TabGroupStore", () => {
     );
   });
 
-  it("creates a new group by moving selected tabs out of old groups", () => {
+  it("creates a new group by moving selected tabs out of old groups", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     const firstTab = makeTab({ key: "tab:1", tabId: "1", itemID: 1 });
     const secondTab = makeTab({ key: "tab:2", tabId: "2", itemID: 2 });
@@ -482,6 +482,51 @@ describe("TabGroupStore", () => {
       JSON.stringify(created?.members.map((member) => member.key)) ===
         JSON.stringify(["item:1", "item:2"]),
       "expected selected tabs in the new group",
+    );
+  });
+
+  it("indexes group assignments with one lookup pass per open tab", function () {
+    const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
+    const tabs = Array.from({ length: 500 }, (_, index) =>
+      makeTab({
+        key: `tab:${index}`,
+        tabId: String(index),
+        itemID: index,
+        nativeIndex: index,
+      }),
+    );
+    store.setGroups(
+      Array.from({ length: 100 }, (_, groupIndex) =>
+        makeGroup({
+          id: `group-${groupIndex}`,
+          members: tabs
+            .slice(groupIndex * 5, groupIndex * 5 + 5)
+            .map((tab, memberIndex) =>
+              makeMember({
+                id: `member-${groupIndex}-${memberIndex}`,
+                key: `item:${tab.itemID}`,
+                sourceTabKey: tab.key,
+                tabId: tab.tabId,
+                itemID: tab.itemID,
+              }),
+            ),
+        }),
+      ),
+    );
+
+    let tabLookupCount = 0;
+    const originalLookup = store.getMemberLookupKeysFromTab.bind(store);
+    store.getMemberLookupKeysFromTab = (tab) => {
+      tabLookupCount += 1;
+      return originalLookup(tab);
+    };
+
+    const assignments = store.getGroupAssignments(tabs);
+
+    assert(assignments.size === 500, "expected every tab to be assigned");
+    assert(
+      tabLookupCount === tabs.length,
+      "expected one indexed lookup pass per tab",
     );
   });
 });

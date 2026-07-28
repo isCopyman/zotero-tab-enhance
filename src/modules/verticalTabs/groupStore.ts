@@ -31,10 +31,7 @@ export default class TabGroupStore {
   }
 
   public getGroups(): VirtualGroup[] {
-    return this.groups.map((group) => ({
-      ...group,
-      members: group.members.map((member) => ({ ...member })),
-    }));
+    return this.groups.map((group) => this.cloneGroup(group));
   }
 
   public setGroups(groups: VirtualGroup[]): void {
@@ -267,15 +264,43 @@ export default class TabGroupStore {
 
   public findGroupForTab(tab: TrackedTab): VirtualGroup | null {
     const lookupKeys = new Set(this.getMemberLookupKeysFromTab(tab));
-    return (
-      this.getGroups().find((group) =>
-        group.members.some((member) =>
+    const group =
+      this.groups.find((candidate) =>
+        candidate.members.some((member) =>
           this.getMemberLookupKeysFromMember(member).some((key) =>
             lookupKeys.has(key),
           ),
         ),
-      ) ?? null
-    );
+      ) ?? null;
+    return group ? this.cloneGroup(group) : null;
+  }
+
+  public getGroupAssignments(tabs: TrackedTab[]): Map<string, VirtualGroup> {
+    const tabsByLookupKey = new Map<string, TrackedTab[]>();
+    tabs.forEach((tab) => {
+      new Set(this.getMemberLookupKeysFromTab(tab)).forEach((key) => {
+        const matchingTabs = tabsByLookupKey.get(key) ?? [];
+        matchingTabs.push(tab);
+        tabsByLookupKey.set(key, matchingTabs);
+      });
+    });
+
+    const assignments = new Map<string, VirtualGroup>();
+    this.groups.forEach((group) => {
+      let clonedGroup: VirtualGroup | null = null;
+      group.members.forEach((member) => {
+        this.getMemberLookupKeysFromMember(member).forEach((key) => {
+          (tabsByLookupKey.get(key) ?? []).forEach((tab) => {
+            if (assignments.has(tab.key)) {
+              return;
+            }
+            clonedGroup ??= this.cloneGroup(group);
+            assignments.set(tab.key, clonedGroup);
+          });
+        });
+      });
+    });
+    return assignments;
   }
 
   public addMemberToGroup(
@@ -685,7 +710,8 @@ export default class TabGroupStore {
   }
 
   public findGroupById(groupId: string): VirtualGroup | null {
-    return this.getGroups().find((group) => group.id === groupId) ?? null;
+    const group = this.groups.find((candidate) => candidate.id === groupId);
+    return group ? this.cloneGroup(group) : null;
   }
 
   public getUngroupedTabs(tabs: TrackedTab[]): TrackedTab[] {
@@ -711,8 +737,9 @@ export default class TabGroupStore {
       return [];
     }
 
+    const assignments = this.getGroupAssignments(tabs);
     const currentGroupIds = tabs.map(
-      (tab) => this.findGroupForTab(tab)?.id ?? null,
+      (tab) => assignments.get(tab.key)?.id ?? null,
     );
     return this.getGroups().filter(
       (group) => !currentGroupIds.every((groupId) => groupId === group.id),
@@ -747,6 +774,13 @@ export default class TabGroupStore {
       type: member.type,
       title: member.title,
     });
+  }
+
+  private cloneGroup(group: VirtualGroup): VirtualGroup {
+    return {
+      ...group,
+      members: group.members.map((member) => ({ ...member })),
+    };
   }
 
   private buildDefaultGroupName(tab: TrackedTab): string {
