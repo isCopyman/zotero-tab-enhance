@@ -23,6 +23,8 @@ type SidebarMenuLookups = {
 };
 
 export default class SidebarMenuController {
+  private openRequestToken = 0;
+
   constructor(
     private readonly document: Document,
     private readonly commandController: TabCommandController,
@@ -40,29 +42,48 @@ export default class SidebarMenuController {
     if (!contextMenu) {
       return;
     }
-    this.hideContextMenu(contextMenu);
 
-    switch (target.kind) {
-      case "tab":
-        this.populateTabContextMenu(contextMenu, target.tabKey);
-        break;
-      case "group-header":
-        this.populateGroupHeaderContextMenu(contextMenu, target.groupId);
-        break;
-      case "group-member":
-        this.populateGroupMemberContextMenu(
-          contextMenu,
-          target.groupId,
-          target.memberKey,
-        );
-        break;
-    }
+    const requestToken = ++this.openRequestToken;
+    const populateAndOpen = () => {
+      if (requestToken !== this.openRequestToken) {
+        return;
+      }
+      this.clearContextMenu(contextMenu);
 
-    if (!contextMenu.firstChild) {
+      switch (target.kind) {
+        case "tab":
+          this.populateTabContextMenu(contextMenu, target.tabKey);
+          break;
+        case "group-header":
+          this.populateGroupHeaderContextMenu(contextMenu, target.groupId);
+          break;
+        case "group-member":
+          this.populateGroupMemberContextMenu(
+            contextMenu,
+            target.groupId,
+            target.memberKey,
+          );
+          break;
+      }
+
+      if (!contextMenu.firstChild) {
+        return;
+      }
+
+      contextMenu.openPopupAtScreen(screenX, screenY, true);
+    };
+
+    if (!this.isContextMenuActive(contextMenu)) {
+      populateAndOpen();
       return;
     }
 
-    contextMenu.openPopupAtScreen(screenX, screenY, true);
+    contextMenu.addEventListener("popuphidden", populateAndOpen, {
+      once: true,
+    });
+    if (contextMenu.state !== "hiding") {
+      contextMenu.hidePopup();
+    }
   }
 
   public hideContextMenu(contextMenu: XULPopupElement | undefined): void {
@@ -70,10 +91,33 @@ export default class SidebarMenuController {
       return;
     }
 
-    contextMenu.hidePopup();
+    this.openRequestToken += 1;
+    if (!this.isContextMenuActive(contextMenu)) {
+      this.clearContextMenu(contextMenu);
+      return;
+    }
+
+    const clearAfterHidden = () => this.clearContextMenu(contextMenu);
+    contextMenu.addEventListener("popuphidden", clearAfterHidden, {
+      once: true,
+    });
+    if (contextMenu.state !== "hiding") {
+      contextMenu.hidePopup();
+    }
+  }
+
+  private clearContextMenu(contextMenu: XULPopupElement): void {
     while (contextMenu.firstChild) {
       contextMenu.removeChild(contextMenu.firstChild);
     }
+  }
+
+  private isContextMenuActive(contextMenu: XULPopupElement): boolean {
+    return (
+      contextMenu.state === "open" ||
+      contextMenu.state === "showing" ||
+      contextMenu.state === "hiding"
+    );
   }
 
   private populateTabContextMenu(
@@ -232,7 +276,6 @@ export default class SidebarMenuController {
       contextMenu,
       item.label,
       async () => {
-        this.hideContextMenu(contextMenu);
         if (item.disabled) {
           return;
         }

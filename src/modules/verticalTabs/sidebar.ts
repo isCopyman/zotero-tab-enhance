@@ -392,7 +392,9 @@ export default class VerticalTabSidebar {
     this.unsubscribeSelectionStore = this.selectionStore.subscribe(() => {
       if (this.initialized) {
         this.persistSidebarState();
-        this.requestRender(this.tracker.getSnapshot());
+        if (!this.applySharedSelectionUpdate()) {
+          this.requestRender(this.tracker.getSnapshot());
+        }
       }
     });
     this.unsubscribeTracker = this.tracker.subscribe((snapshot) => {
@@ -777,6 +779,23 @@ export default class VerticalTabSidebar {
       normalizedTabs.filter((tab) => this.shouldRenderTab(tab)),
     );
     this.updateSelectedRows(snapshot.selectedTabKey);
+    return true;
+  }
+
+  private applySharedSelectionUpdate(): boolean {
+    if (
+      this.pendingRenderTimer != null ||
+      !this.listContainer ||
+      this.groupNameEditor ||
+      this.draggedTabKey ||
+      this.draggedGroupId ||
+      this.draggedMemberKey ||
+      this.draggedHeaderGroupId
+    ) {
+      return false;
+    }
+
+    this.updateSelectedRows(this.tracker.getSnapshot().selectedTabKey);
     return true;
   }
 
