@@ -15,13 +15,19 @@ pref-enable-reload-tab =
 
 pref-tab-display = 侧边栏标签页自定义
 pref-vertical-tab-title-mode = 标签页主标题
-pref-vertical-tab-title-mode-title = 标题
-pref-vertical-tab-title-mode-short-title = 短标题
+pref-vertical-tab-title-mode-title =
+    .label = 标题
+pref-vertical-tab-title-mode-short-title =
+    .label = 短标题
 pref-vertical-tab-subtitle-mode = 标签页副标题
-pref-vertical-tab-subtitle-mode-source = 来源（期刊/会议/书籍等）
-pref-vertical-tab-subtitle-mode-creator-year = 作者与年份
-pref-vertical-tab-subtitle-mode-type-and-item = 类型与条目编号
-pref-vertical-tab-subtitle-mode-none = 不显示
+pref-vertical-tab-subtitle-mode-source =
+    .label = 来源（期刊/会议/书籍等）
+pref-vertical-tab-subtitle-mode-creator-year =
+    .label = 作者与年份
+pref-vertical-tab-subtitle-mode-type-and-item =
+    .label = 类型与条目编号
+pref-vertical-tab-subtitle-mode-none =
+    .label = 不显示
 
 pref-group-colors = 分组基础颜色
 pref-group-color-1 = 颜色 1
