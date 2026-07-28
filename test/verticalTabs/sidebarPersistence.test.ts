@@ -6,10 +6,10 @@ function assert(condition: unknown, message: string) {
   }
 }
 
-describe("sidebarPersistence", () => {
+describe("sidebarPersistence", function () {
   let originalItemGet: typeof Zotero.Items.get | null = null;
 
-  beforeEach(() => {
+  beforeEach(function () {
     if (!(globalThis as any).addon) {
       (globalThis as any).addon = {
         data: {
@@ -41,14 +41,14 @@ describe("sidebarPersistence", () => {
         : false) as typeof Zotero.Items.get;
   });
 
-  afterEach(() => {
+  afterEach(function () {
     if (originalItemGet) {
       Zotero.Items.get = originalItemGet;
       originalItemGet = null;
     }
   });
 
-  it("drops duplicate groups and unresolved members", () => {
+  it("drops duplicate groups and unresolved members", function () {
     const groups = sanitizeGroups([
       {
         id: "group-1",
@@ -106,7 +106,7 @@ describe("sidebarPersistence", () => {
     );
   });
 
-  it("preserves intentionally empty groups", () => {
+  it("preserves intentionally empty groups", function () {
     const groups = sanitizeGroups([
       {
         id: "group-empty",
