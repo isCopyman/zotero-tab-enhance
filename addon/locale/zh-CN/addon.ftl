@@ -14,6 +14,7 @@ reload = 重新加载标签页
 load-tab = 加载标签页
 copy-to-clipboard = 复制引用到剪贴板
 close-tab = 关闭标签页
+close-selected-tabs = 关闭所选标签页
 search-tabs = 搜索标签页...
 no-matching-tabs = 没有匹配的标签页
 add-group = 新增分组

@@ -129,9 +129,13 @@ export default class TabEnhance {
     return { tabId, isSelected, tabTitle };
   }
 
-  private updateAvailableMenuItems(tabInfo: TabInfo) {
+  private updateAvailableMenuItems(
+    targetTabs: ReturnType<HorizontalTabGroups["getTargetTabs"]>,
+  ) {
     this.availableMenuItems = [];
-    const items = this.commandController.getContextMenuItems(tabInfo.tabId);
+    const items = this.commandController.getContextMenuItemsForTabs(
+      targetTabs.map((tab) => tab.tabId),
+    );
 
     items.forEach((item) => {
       if (
@@ -149,7 +153,7 @@ export default class TabEnhance {
       if (item.id === MENU_ITEM_IDS.RELOAD && !getPref("enableReloadTab")) {
         return;
       }
-      if (item.id === "close") {
+      if (item.id === "close" && targetTabs.length === 1) {
         return;
       }
       this.availableMenuItems.push(item);
@@ -159,11 +163,11 @@ export default class TabEnhance {
   private addExtraMenuItems(element: EventTarget | null, tabInfo: TabInfo) {
     const menupopup = element as Element;
 
-    this.updateAvailableMenuItems(tabInfo);
     const targetTabs = this.horizontalTabGroups.getTargetTabs(tabInfo.tabId);
     if (!targetTabs.length) {
       return;
     }
+    this.updateAvailableMenuItems(targetTabs);
     const groups = this.getAvailableGroups(targetTabs);
 
     menupopup.appendChild(
