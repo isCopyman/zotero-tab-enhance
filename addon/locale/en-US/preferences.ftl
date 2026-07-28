@@ -14,13 +14,19 @@ pref-enable-reload-tab =
 
 pref-tab-display = Customize Tabs of Sidebar
 pref-vertical-tab-title-mode = Primary Title
-pref-vertical-tab-title-mode-title = Original Title
-pref-vertical-tab-title-mode-short-title = Short Title
+pref-vertical-tab-title-mode-title =
+    .label = Original Title
+pref-vertical-tab-title-mode-short-title =
+    .label = Short Title
 pref-vertical-tab-subtitle-mode = Subtitle
-pref-vertical-tab-subtitle-mode-source = Source (journal/conference/book)
-pref-vertical-tab-subtitle-mode-creator-year = Creator and Year
-pref-vertical-tab-subtitle-mode-type-and-item = Type and Item ID
-pref-vertical-tab-subtitle-mode-none = Hidden
+pref-vertical-tab-subtitle-mode-source =
+    .label = Source (journal/conference/book)
+pref-vertical-tab-subtitle-mode-creator-year =
+    .label = Creator and Year
+pref-vertical-tab-subtitle-mode-type-and-item =
+    .label = Type and Item ID
+pref-vertical-tab-subtitle-mode-none =
+    .label = Hidden
 
 pref-group-colors = Group Base Colors
 pref-group-color-1 = Color 1
