@@ -3,14 +3,13 @@
 /* eslint-disable */
 // @ts-nocheck
 export type FluentMessageId =
-  | 'add-to-group'
+  | 'add-group'
   | 'change-group-color'
   | 'close-group-all'
+  | 'close-selected-tabs'
   | 'close-tab'
   | 'collapse-group'
   | 'copy-to-clipboard'
-  | 'create-group'
-  | 'create-group-from-selection'
   | 'dissolve-group'
   | 'expand-group'
   | 'group-color'
@@ -30,6 +29,7 @@ export type FluentMessageId =
   | 'menuitem-submenulabel'
   | 'menupopup-label'
   | 'move-to-group'
+  | 'move-to-new-group'
   | 'new-group'
   | 'no-matching-tabs'
   | 'open-group-all'

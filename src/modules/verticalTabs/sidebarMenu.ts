@@ -6,7 +6,8 @@ import { ContextMenuTarget } from "./sidebarCommon";
 import { TrackedTab, VirtualGroup, VirtualGroupMember } from "./types";
 
 type SidebarMenuActions = {
-  beginCreateGroupEditor: (tab: TrackedTab) => void;
+  beginCreateGroupEditor: (tabs: TrackedTab[]) => void;
+  beginCreateGroupFromMemberEditor: (member: VirtualGroupMember) => void;
   beginRenameGroupEditor: (groupId: string) => void;
   openGroupMembers: (
     groupId: string,
@@ -18,6 +19,7 @@ type SidebarMenuActions = {
 type SidebarMenuLookups = {
   getTrackedTabByKey: (tabKey: string) => TrackedTab | null;
   getTrackedTabByMemberKey: (memberKey: string) => TrackedTab | null;
+  getSelectedTrackedTabs: (targetTabKey: string) => TrackedTab[];
 };
 
 export default class SidebarMenuController {
@@ -82,26 +84,35 @@ export default class SidebarMenuController {
     if (!tracked) {
       return;
     }
+    const selectedTabs = this.lookups.getSelectedTrackedTabs(tabKey);
 
     this.commandController
-      .getContextMenuItems(tracked.tabId)
+      .getContextMenuItemsForTabs(selectedTabs.map((tab) => tab.tabId))
       .forEach((item) =>
         contextMenu.appendChild(this.renderContextMenuItem(contextMenu, item)),
       );
 
     this.appendSeparator(contextMenu);
-    this.appendMenuItem(contextMenu, getString("create-group"), () => {
-      this.actions.beginCreateGroupEditor(tracked);
+    this.appendMenuItem(contextMenu, getString("move-to-new-group"), () => {
+      this.actions.beginCreateGroupEditor(selectedTabs);
     });
 
-    const groups = this.groupStore.getGroups();
+    const groups = this.groupStore.getAssignableGroups(selectedTabs);
     if (groups.length > 0) {
       this.appendGroupSubmenu(
         contextMenu,
-        getString("add-to-group"),
+        getString("move-to-group"),
         groups,
-        (group) => () => this.groupStore.addTabToGroup(group.id, tracked),
+        (group) => () =>
+          selectedTabs.forEach((tab) =>
+            this.groupStore.assignTabToGroup(group.id, tab),
+          ),
       );
+    }
+    if (selectedTabs.some((tab) => this.groupStore.findGroupForTab(tab))) {
+      this.appendMenuItem(contextMenu, getString("remove-from-group"), () => {
+        selectedTabs.forEach((tab) => this.groupStore.removeTab(tab));
+      });
     }
   }
 
@@ -118,9 +129,12 @@ export default class SidebarMenuController {
     }
 
     const liveTab = this.lookups.getTrackedTabByMemberKey(member.key);
+    const selectedTabs = liveTab
+      ? this.lookups.getSelectedTrackedTabs(liveTab.key)
+      : [];
     if (liveTab) {
       this.commandController
-        .getContextMenuItems(liveTab.tabId)
+        .getContextMenuItemsForTabs(selectedTabs.map((tab) => tab.tabId))
         .forEach((item) =>
           contextMenu.appendChild(
             this.renderContextMenuItem(contextMenu, item),
@@ -140,29 +154,39 @@ export default class SidebarMenuController {
       }
     }
 
-    const otherGroups = this.groupStore
-      .getGroups()
-      .filter((item) => item.id !== group.id);
+    this.appendMenuItem(contextMenu, getString("move-to-new-group"), () =>
+      liveTab
+        ? this.actions.beginCreateGroupEditor(selectedTabs)
+        : this.actions.beginCreateGroupFromMemberEditor(member),
+    );
+
+    const otherGroups = liveTab
+      ? this.groupStore.getAssignableGroups(selectedTabs)
+      : this.groupStore.getGroups().filter((item) => item.id !== group.id);
     if (otherGroups.length > 0) {
       this.appendGroupSubmenu(
         contextMenu,
         getString("move-to-group"),
         otherGroups,
         (targetGroup) => () =>
-          this.groupStore.moveMemberToGroup(group.id, targetGroup.id, member.key),
+          liveTab
+            ? selectedTabs.forEach((tab) =>
+                this.groupStore.assignTabToGroup(targetGroup.id, tab),
+              )
+            : this.groupStore.moveMemberToGroup(
+                group.id,
+                targetGroup.id,
+                member.key,
+              ),
       );
-      this.appendGroupSubmenu(
-        contextMenu,
-        getString("add-to-group"),
-        otherGroups,
-        (targetGroup) => () =>
-          this.groupStore.addMemberToGroup(targetGroup.id, member),
-      );
-      this.appendSeparator(contextMenu);
     }
 
     this.appendMenuItem(contextMenu, getString("remove-from-group"), () => {
-      this.groupStore.removeMember(group.id, member.key);
+      if (liveTab) {
+        selectedTabs.forEach((tab) => this.groupStore.removeTab(tab));
+      } else {
+        this.groupStore.removeMember(group.id, member.key);
+      }
     });
   }
 

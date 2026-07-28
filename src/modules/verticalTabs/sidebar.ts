@@ -39,7 +39,6 @@ import {
 import { mountSidebarLayout, removeSidebarLayout } from "./sidebarLayout";
 import {
   isSidebarViewMode,
-  persistGroupsState,
   persistSidebarState,
   restoreSidebarState,
 } from "./sidebarPersistence";
@@ -52,6 +51,7 @@ import {
 } from "./types";
 import SidebarMenuController from "./sidebarMenu";
 import SidebarViewRenderer from "./sidebarView";
+import TabSelectionStore from "./selectionStore";
 
 export default class VerticalTabSidebar {
   private readonly window: _ZoteroTypes.MainWindow;
@@ -59,6 +59,7 @@ export default class VerticalTabSidebar {
   private readonly tracker: TabTrackerService;
   private readonly commandController: TabCommandController;
   private readonly groupStore: TabGroupStore;
+  private readonly selectionStore: TabSelectionStore;
   private readonly menuController: SidebarMenuController;
   private readonly viewRenderer: SidebarViewRenderer;
   private initialized = false;
@@ -79,6 +80,7 @@ export default class VerticalTabSidebar {
   private stylesheet?: HTMLElement;
   private unsubscribeTracker?: () => void;
   private unsubscribeGroupStore?: () => void;
+  private unsubscribeSelectionStore?: () => void;
   private trackedTabsByKey = new Map<string, TrackedTab>();
   private trackedTabsByMemberKey = new Map<string, TrackedTab>();
   private draggedTabKey: string | null = null;
@@ -104,6 +106,9 @@ export default class VerticalTabSidebar {
   private metadataDeferredUntil = 0;
   private metadataResumeTimer: number | null = null;
   private isResizing: boolean = false;
+  private lastActiveTabKey: string | null = null;
+  private pendingLocateTabKey: string | null = null;
+  private locateHighlightTimer: number | null = null;
 
   private readonly handleResizeEnd = () => {
     if (!this.sidebar || this.collapsed || !this.isResizing) {
@@ -316,12 +321,18 @@ export default class VerticalTabSidebar {
     this.clearDragState();
   };
 
-  constructor(window: _ZoteroTypes.MainWindow, tracker: TabTrackerService) {
+  constructor(
+    window: _ZoteroTypes.MainWindow,
+    tracker: TabTrackerService,
+    groupStore: TabGroupStore,
+    selectionStore: TabSelectionStore,
+  ) {
     this.window = window;
     this.document = window.document;
     this.tracker = tracker;
     this.commandController = new TabCommandController(window);
-    this.groupStore = new TabGroupStore(window);
+    this.groupStore = groupStore;
+    this.selectionStore = selectionStore;
     this.menuController = new SidebarMenuController(
       this.document,
       this.commandController,
@@ -331,9 +342,16 @@ export default class VerticalTabSidebar {
           this.trackedTabsByKey.get(tabKey) ?? null,
         getTrackedTabByMemberKey: (memberKey) =>
           this.trackedTabsByMemberKey.get(memberKey) ?? null,
+        getSelectedTrackedTabs: (tabKey) => this.getSelectedTrackedTabs(tabKey),
       },
       {
-        beginCreateGroupEditor: (tab) => this.beginCreateGroupEditor(tab),
+        beginCreateGroupEditor: (tabs) =>
+          this.beginCreateGroupEditorForTabs(
+            tabs,
+            tabs[0]?.title ?? getString("new-group"),
+          ),
+        beginCreateGroupFromMemberEditor: (member) =>
+          this.beginCreateGroupEditorForMembers([member], member.title),
         beginRenameGroupEditor: (groupId) => {
           const group = this.groupStore.findGroupById(groupId);
           if (group) {
@@ -368,13 +386,21 @@ export default class VerticalTabSidebar {
     this.initialized = true;
     this.unsubscribeGroupStore = this.groupStore.subscribe(() => {
       if (this.initialized) {
-        this.persistGroupsState();
+        this.requestRender(this.tracker.getSnapshot());
+      }
+    });
+    this.unsubscribeSelectionStore = this.selectionStore.subscribe(() => {
+      if (this.initialized) {
+        this.persistSidebarState();
         this.requestRender(this.tracker.getSnapshot());
       }
     });
     this.unsubscribeTracker = this.tracker.subscribe((snapshot) => {
       const normalizedTabs = snapshot.tabs.map((tab) => this.normalizeTab(tab));
+      this.selectionStore.syncTrackedTabs(normalizedTabs);
+      this.prepareActiveTabLocation(snapshot.selectedTabKey, normalizedTabs);
       if (this.applySelectionOnlyUpdate(snapshot, normalizedTabs)) {
+        this.locatePendingActiveTab();
         return;
       }
 
@@ -439,11 +465,11 @@ export default class VerticalTabSidebar {
       .map((tab) => this.normalizeTab(tab))
       .find((tab) => tab.tabId === tabId && this.shouldRenderTab(tab));
     if (!trackedTab) {
-      this.tracker.requestReconcile(`horizontal-add-to-group:${tabId}`, 0);
+      this.tracker.requestReconcile(`horizontal-move-to-group:${tabId}`, 0);
       return false;
     }
 
-    this.groupStore.addTabToGroup(groupId, trackedTab);
+    this.groupStore.assignTabToGroup(groupId, trackedTab);
     return true;
   }
 
@@ -474,7 +500,7 @@ export default class VerticalTabSidebar {
     }
 
     trackedTabs.forEach((tab) => {
-      this.groupStore.addTabToGroup(groupId, tab);
+      this.groupStore.assignTabToGroup(groupId, tab);
     });
     this.tracker.scheduleDelayedReconcile(
       `item-menu-open-into-group:${groupId}`,
@@ -493,11 +519,10 @@ export default class VerticalTabSidebar {
     }
 
     this.groupStore.createGroupFromTabs(trackedTabs, name);
-    this.tracker.scheduleDelayedReconcile("item-menu-open-new-group", [
-      120,
-      360,
-      720,
-    ]);
+    this.tracker.scheduleDelayedReconcile(
+      "item-menu-open-new-group",
+      [120, 360, 720],
+    );
     return true;
   }
 
@@ -508,16 +533,21 @@ export default class VerticalTabSidebar {
 
     if (!addon.data.resettingPluginData) {
       this.persistSidebarState();
-      this.persistGroupsState();
     }
 
     this.unsubscribeTracker?.();
     this.unsubscribeTracker = undefined;
     this.unsubscribeGroupStore?.();
     this.unsubscribeGroupStore = undefined;
+    this.unsubscribeSelectionStore?.();
+    this.unsubscribeSelectionStore = undefined;
     this.cancelPendingRender();
     this.cancelMetadataResumeRender();
     this.cancelDeferredReaderLoadRefresh();
+    if (this.locateHighlightTimer != null) {
+      this.window.clearTimeout(this.locateHighlightTimer);
+      this.locateHighlightTimer = null;
+    }
     this.pendingGroupToggleTimers.forEach((timerId) => {
       this.window.clearTimeout(timerId);
     });
@@ -545,11 +575,12 @@ export default class VerticalTabSidebar {
     this.contextMenu = undefined;
     this.stylesheet = undefined;
     this.groupNameEditor = null;
+    this.lastActiveTabKey = null;
+    this.pendingLocateTabKey = null;
     this.trackedTabsByKey.clear();
     this.trackedTabsByMemberKey.clear();
     this.lastRenderedSnapshotStructure = null;
     this.clearDisplayMetadataCache();
-    this.groupStore.destroy();
     this.clearDragState();
     this.initialized = false;
     ztoolkit.log("VerticalTabSidebar destroyed");
@@ -560,7 +591,8 @@ export default class VerticalTabSidebar {
       window: this.window,
       document: this.document,
       onToggleCollapsed: () => this.toggleCollapsed(),
-      onCreateGroupFromUngroupedTabs: () => this.createGroupFromUngroupedTabs(),
+      onCreateGroup: () =>
+        this.beginCreateGroupEditorForTabs([], getString("new-group")),
       onSearchInput: (value) => {
         this.searchQuery = value.trim().toLocaleLowerCase();
         this.persistSidebarState();
@@ -668,11 +700,11 @@ export default class VerticalTabSidebar {
   private restorePersistedState(): void {
     const restoredState = restoreSidebarState({
       searchInput: this.searchInput,
-      groupStore: this.groupStore,
     });
     this.collapsed = restoredState.collapsed;
     this.expandedWidth = restoredState.expandedWidth;
     this.searchQuery = restoredState.searchQuery;
+    this.selectionStore.setSelectedKeys(restoredState.selectedKeys);
     this.viewMode = restoredState.viewMode;
     this.applySidebarWidth();
     this.updateViewSwitcher();
@@ -683,13 +715,9 @@ export default class VerticalTabSidebar {
       collapsed: this.collapsed,
       width: this.expandedWidth,
       searchQuery: this.searchQuery,
-      selectedKeys: [],
+      selectedKeys: this.selectionStore.getSelectedKeys(),
       viewMode: this.viewMode,
     });
-  }
-
-  private persistGroupsState(): void {
-    persistGroupsState(this.groupStore);
   }
 
   private isSidebarViewMode(value: unknown): value is SidebarViewMode {
@@ -756,6 +784,7 @@ export default class VerticalTabSidebar {
     if (!this.listContainer) {
       return;
     }
+    const multiSelectedKeys = new Set(this.selectionStore.getSelectedKeys());
 
     this.listContainer
       .querySelectorAll<HTMLElement>(
@@ -767,7 +796,14 @@ export default class VerticalTabSidebar {
           ? tabKey === selectedTabKey
           : Boolean(tabKey && this.trackedTabsByKey.get(tabKey)?.isSelected);
         row.classList.toggle("is-selected", isSelected);
-        row.setAttribute("aria-selected", isSelected ? "true" : "false");
+        const isMultiSelected =
+          multiSelectedKeys.size > 1 &&
+          Boolean(tabKey && multiSelectedKeys.has(tabKey));
+        row.classList.toggle("is-multi-selected", isMultiSelected);
+        row.setAttribute(
+          "aria-selected",
+          isSelected || isMultiSelected ? "true" : "false",
+        );
         row.setAttribute("tabindex", isSelected ? "0" : "-1");
       });
   }
@@ -916,6 +952,7 @@ export default class VerticalTabSidebar {
         searchQuery: this.searchQuery,
         viewMode: this.viewMode,
         selectedTabKey: snapshot.selectedTabKey,
+        multiSelectedKeys: new Set(this.selectionStore.getSelectedKeys()),
         groupNameEditor: this.groupNameEditor,
         draggedTabKey: this.draggedTabKey,
         draggedGroupId: this.draggedGroupId,
@@ -966,6 +1003,63 @@ export default class VerticalTabSidebar {
         closeTab: (tabId) => this.commandController.close(tabId),
       },
     );
+    this.locatePendingActiveTab();
+  }
+
+  private prepareActiveTabLocation(
+    selectedTabKey: string | null,
+    tabs: TrackedTab[],
+  ): void {
+    if (!selectedTabKey || selectedTabKey === this.lastActiveTabKey) {
+      return;
+    }
+
+    this.lastActiveTabKey = selectedTabKey;
+    this.pendingLocateTabKey = selectedTabKey;
+    if (this.viewMode !== "default") {
+      return;
+    }
+
+    const selectedTab = tabs.find((tab) => tab.key === selectedTabKey) ?? null;
+    const group = selectedTab
+      ? this.groupStore.findGroupForTab(selectedTab)
+      : null;
+    if (group?.collapsed) {
+      this.groupStore.setCollapsed(group.id, false);
+    }
+  }
+
+  private locatePendingActiveTab(): void {
+    const tabKey = this.pendingLocateTabKey;
+    if (!tabKey || !this.listContainer || this.collapsed) {
+      return;
+    }
+
+    const row = this.listContainer.querySelector<HTMLElement>(
+      `.tab-enhance-vertical-tab-row[data-tab-key="${CSS.escape(tabKey)}"]`,
+    );
+    if (!row) {
+      return;
+    }
+
+    row.scrollIntoView({ block: "nearest", inline: "nearest" });
+    row.classList.add("is-auto-located");
+    if (this.locateHighlightTimer != null) {
+      this.window.clearTimeout(this.locateHighlightTimer);
+    }
+    this.locateHighlightTimer = this.window.setTimeout(() => {
+      this.locateHighlightTimer = null;
+      if (this.pendingLocateTabKey === tabKey) {
+        this.pendingLocateTabKey = null;
+      }
+      this.listContainer
+        ?.querySelectorAll<HTMLElement>(
+          ".tab-enhance-vertical-tab-row.is-auto-located",
+        )
+        .forEach((locatedRow: HTMLElement) =>
+          locatedRow.classList.remove("is-auto-located"),
+        );
+    }, 900);
   }
 
   private refreshTrackedTabMaps(openTabs: TrackedTab[]): void {
@@ -1277,7 +1371,7 @@ export default class VerticalTabSidebar {
     }) as HTMLDivElement;
     setCollapsibleMeasuredHeight(
       members,
-      `${Math.max(SIDEBAR.ROW_HEIGHT, renderable.members.length * SIDEBAR.ROW_HEIGHT)}px`,
+      `${renderable.members.length * SIDEBAR.ROW_HEIGHT}px`,
     );
     this.applyGroupMembersVisibility(members, renderable.group.collapsed);
 
@@ -1814,6 +1908,9 @@ export default class VerticalTabSidebar {
     const groupId = row.dataset.groupId ?? null;
     const memberKey = row.dataset.memberKey ?? null;
     const tabKey = row.dataset.tabKey ?? null;
+    if (!tabKey) {
+      return;
+    }
     if (groupId && memberKey) {
       const trackedTab = tabKey ? this.trackedTabsByKey.get(tabKey) : null;
       if (!this.commandController.hasOpenTab(trackedTab?.tabId ?? null)) {
@@ -1822,7 +1919,17 @@ export default class VerticalTabSidebar {
       }
     }
 
-    this.selectTrackedTabByKey(row.dataset.tabKey ?? null);
+    const handledAsMultiSelection =
+      event.ctrlKey || event.metaKey || event.shiftKey;
+    this.selectionStore.applyPointerSelection({
+      key: tabKey,
+      orderedKeys: this.getOrderedOpenTabKeys(),
+      toggle: event.ctrlKey || event.metaKey,
+      range: event.shiftKey,
+    });
+    if (!handledAsMultiSelection) {
+      this.selectTrackedTabByKey(tabKey);
+    }
   };
 
   private readonly handleRowKeyDown = (event: KeyboardEvent) => {
@@ -1835,7 +1942,19 @@ export default class VerticalTabSidebar {
     }
     event.preventDefault();
     event.stopPropagation();
-    this.selectTrackedTabByKey(row.dataset.tabKey ?? null);
+    const tabKey = row.dataset.tabKey ?? null;
+    if (!tabKey) {
+      return;
+    }
+    this.selectionStore.applyPointerSelection({
+      key: tabKey,
+      orderedKeys: this.getOrderedOpenTabKeys(),
+      toggle: event.ctrlKey || event.metaKey,
+      range: event.shiftKey,
+    });
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      this.selectTrackedTabByKey(tabKey);
+    }
   };
 
   private readonly handleRowContextMenu = (event: MouseEvent) => {
@@ -1845,13 +1964,17 @@ export default class VerticalTabSidebar {
     }
     event.preventDefault();
     event.stopPropagation();
+    const tabKey = row.dataset.tabKey ?? "";
+    if (tabKey && !this.selectionStore.isSelected(tabKey)) {
+      this.selectionStore.selectOnly(tabKey);
+    }
 
     const groupId = row.dataset.groupId ?? null;
     const memberKey = row.dataset.memberKey ?? null;
     const target: ContextMenuTarget =
       groupId && memberKey
         ? { kind: "group-member", groupId, memberKey }
-        : { kind: "tab", tabKey: row.dataset.tabKey ?? "" };
+        : { kind: "tab", tabKey };
     this.showContextMenu(target, event.screenX, event.screenY);
   };
 
@@ -2235,6 +2358,30 @@ export default class VerticalTabSidebar {
     this.selectTrackedTab(tracked);
   }
 
+  private getOrderedOpenTabKeys(): string[] {
+    return this.tracker
+      .getTabs()
+      .map((tab) => this.normalizeTab(tab))
+      .filter((tab) => this.shouldRenderTab(tab) && tab.isOpen && tab.tabId)
+      .map((tab) => tab.key);
+  }
+
+  private getSelectedTrackedTabs(targetTabKey: string): TrackedTab[] {
+    const effectiveKeys = new Set(
+      this.selectionStore.getEffectiveKeys(targetTabKey),
+    );
+    return this.tracker
+      .getTabs()
+      .map((tab) => this.normalizeTab(tab))
+      .filter(
+        (tab) =>
+          this.shouldRenderTab(tab) &&
+          tab.isOpen &&
+          Boolean(tab.tabId) &&
+          effectiveKeys.has(tab.key),
+      );
+  }
+
   private selectTrackedTab(tab: TrackedTab): void {
     const tabId = tab.tabId;
     if (!tabId) {
@@ -2248,20 +2395,6 @@ export default class VerticalTabSidebar {
     this.tracker.reconcile("failed-select");
   }
 
-  private createGroupFromUngroupedTabs(): void {
-    const ungroupedTabs = this.groupStore.getUngroupedTabs(
-      this.tracker
-        .getTabs()
-        .map((tab) => this.normalizeTab(tab))
-        .filter((tab) => this.shouldRenderTab(tab)),
-    );
-    if (!ungroupedTabs.length) {
-      return;
-    }
-
-    this.beginCreateGroupEditorForTabs(ungroupedTabs, getString("new-group"));
-  }
-
   private beginCreateGroupEditor(sourceTab: TrackedTab): void {
     this.beginCreateGroupEditorForTabs([sourceTab], sourceTab.title);
   }
@@ -2270,13 +2403,26 @@ export default class VerticalTabSidebar {
     sourceTabs: TrackedTab[],
     value: string,
   ): void {
-    if (!sourceTabs.length) {
+    this.groupNameEditor = {
+      kind: "create",
+      sourceTabs,
+      value,
+    };
+    this.prepareInlineGroupNameEditor();
+  }
+
+  private beginCreateGroupEditorForMembers(
+    sourceMembers: VirtualGroupMember[],
+    value: string,
+  ): void {
+    if (!sourceMembers.length) {
       return;
     }
 
     this.groupNameEditor = {
       kind: "create",
-      sourceTabs,
+      sourceTabs: [],
+      sourceMembers,
       value,
     };
     this.prepareInlineGroupNameEditor();
@@ -2326,7 +2472,13 @@ export default class VerticalTabSidebar {
     const name = editor.value.trim() || getString("new-group");
     this.groupNameEditor = null;
     if (editor.kind === "create") {
-      this.groupStore.createGroupFromTabs(editor.sourceTabs, name);
+      if (editor.sourceMembers?.length) {
+        this.groupStore.createGroupFromMembers(editor.sourceMembers, name);
+      } else if (editor.sourceTabs.length) {
+        this.groupStore.createGroupFromTabs(editor.sourceTabs, name);
+      } else {
+        this.groupStore.createEmptyGroup(name);
+      }
     } else {
       this.groupStore.renameGroup(editor.groupId, name);
     }
@@ -2696,7 +2848,7 @@ export default class VerticalTabSidebar {
   ): void {
     const sourceTabKey = this.draggedTabKey;
     const sourceTab = sourceTabKey
-      ? this.trackedTabsByKey.get(sourceTabKey) ?? null
+      ? (this.trackedTabsByKey.get(sourceTabKey) ?? null)
       : null;
     if (
       !targetGroupId ||
@@ -2726,12 +2878,7 @@ export default class VerticalTabSidebar {
         (tabKey ? this.trackedTabsByKey.get(tabKey) : null) ?? null,
       clearDragState: () => this.clearDragState(),
       addTabToGroup: (groupId, tab, memberKey, dropPosition) =>
-        this.groupStore.addTabToGroup(
-          groupId,
-          tab,
-          memberKey,
-          dropPosition,
-        ),
+        this.groupStore.addTabToGroup(groupId, tab, memberKey, dropPosition),
     });
     this.render(this.tracker.getSnapshot());
   }
@@ -2806,7 +2953,10 @@ export default class VerticalTabSidebar {
     targetTabKey: string | null,
     position: DropPosition,
   ): void {
-    if (!targetTabKey || !this.findTrackedTabByMemberKey(this.draggedMemberKey ?? "")) {
+    if (
+      !targetTabKey ||
+      !this.findTrackedTabByMemberKey(this.draggedMemberKey ?? "")
+    ) {
       this.clearDragState();
       return;
     }
@@ -2945,7 +3095,7 @@ export default class VerticalTabSidebar {
     position: DropPosition | null,
   ): void {
     const sourceTab = this.draggedTabKey
-      ? this.trackedTabsByKey.get(this.draggedTabKey) ?? null
+      ? (this.trackedTabsByKey.get(this.draggedTabKey) ?? null)
       : null;
     if (
       !groupId ||
@@ -3059,7 +3209,7 @@ export default class VerticalTabSidebar {
 
   private setTabToGroupAppendDropIndicator(groupId: string | null): void {
     const sourceTab = this.draggedTabKey
-      ? this.trackedTabsByKey.get(this.draggedTabKey) ?? null
+      ? (this.trackedTabsByKey.get(this.draggedTabKey) ?? null)
       : null;
     if (
       !groupId ||
@@ -3182,7 +3332,8 @@ export default class VerticalTabSidebar {
       return null;
     }
     return (
-      (target as Element).closest(".tab-enhance-vertical-group[data-group-id]")
+      (target as Element)
+        .closest(".tab-enhance-vertical-group[data-group-id]")
         ?.getAttribute("data-group-id") ?? null
     );
   }

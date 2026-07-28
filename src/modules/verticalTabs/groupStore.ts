@@ -31,10 +31,7 @@ export default class TabGroupStore {
   }
 
   public getGroups(): VirtualGroup[] {
-    return this.groups.map((group) => ({
-      ...group,
-      members: group.members.map((member) => ({ ...member })),
-    }));
+    return this.groups.map((group) => this.cloneGroup(group));
   }
 
   public setGroups(groups: VirtualGroup[]): void {
@@ -102,22 +99,71 @@ export default class TabGroupStore {
     return group;
   }
 
+  public createEmptyGroup(name?: string): VirtualGroup {
+    const group: VirtualGroup = {
+      id: this.makeID("group"),
+      name: name?.trim() || "New Group",
+      color: this.pickNextColor(),
+      collapsed: false,
+      sortMode: "manual",
+      members: [],
+    };
+
+    this.groups = [...this.groups, group];
+    this.emit();
+    return { ...group, members: [] };
+  }
+
   public createGroupFromTabs(
     tabs: TrackedTab[],
     name?: string,
   ): VirtualGroup | null {
     const members = tabs
       .map((tab) => this.makeMemberFromTab(tab))
-      .filter((member, index, allMembers) =>
-        allMembers.findIndex((item) => item.key === member.key) === index,
+      .filter(
+        (member, index, allMembers) =>
+          allMembers.findIndex((item) => item.key === member.key) === index,
       );
     if (!members.length) {
       return null;
     }
 
+    return this.createGroupFromMembers(
+      members,
+      name?.trim() || this.buildDefaultGroupName(tabs[0]),
+    );
+  }
+
+  public createGroupFromMembers(
+    sourceMembers: VirtualGroupMember[],
+    name?: string,
+  ): VirtualGroup | null {
+    const members = sourceMembers
+      .filter(
+        (member, index, allMembers) =>
+          allMembers.findIndex((item) => item.key === member.key) === index,
+      )
+      .map((member) => ({ ...member, id: this.makeID("member") }));
+    if (!members.length) {
+      return null;
+    }
+
+    const memberLookupKeys = new Set(
+      members.flatMap((member) => this.getMemberLookupKeysFromMember(member)),
+    );
+    this.groups = this.groups.map((group) => ({
+      ...group,
+      members: group.members.filter(
+        (member) =>
+          !this.getMemberLookupKeysFromMember(member).some((key) =>
+            memberLookupKeys.has(key),
+          ),
+      ),
+    }));
+
     const group: VirtualGroup = {
       id: this.makeID("group"),
-      name: name?.trim() || this.buildDefaultGroupName(tabs[0]),
+      name: name?.trim() || members[0].title.slice(0, 32) || "New Group",
       color: this.pickNextColor(),
       collapsed: false,
       sortMode: "manual",
@@ -136,7 +182,125 @@ export default class TabGroupStore {
     position?: "before" | "after",
   ): void {
     const member = this.makeMemberFromTab(tab);
+    if (!targetMemberKey || !position) {
+      this.assignTabToGroup(groupId, tab);
+      return;
+    }
+    this.removeTab(tab);
     this.addMemberToGroup(groupId, member, targetMemberKey, position);
+  }
+
+  /**
+   * Edge-style assignment: an open tab belongs to at most one group. This is
+   * the operation shared by the horizontal strip and vertical sidebar.
+   */
+  public assignTabToGroup(groupId: string, tab: TrackedTab): void {
+    if (!this.groups.some((group) => group.id === groupId)) {
+      return;
+    }
+
+    const lookupKeys = new Set(this.getMemberLookupKeysFromTab(tab));
+    let changed = false;
+    this.groups = this.groups.map((group) => {
+      const members = group.members.filter((member) => {
+        if (group.id === groupId) {
+          return true;
+        }
+        return !this.getMemberLookupKeysFromMember(member).some((key) =>
+          lookupKeys.has(key),
+        );
+      });
+      if (members.length !== group.members.length) {
+        changed = true;
+      }
+      return members.length === group.members.length
+        ? group
+        : { ...group, members };
+    });
+
+    const target = this.groups.find((group) => group.id === groupId);
+    const targetAlreadyContains = Boolean(
+      target?.members.some((member) =>
+        this.getMemberLookupKeysFromMember(member).some((key) =>
+          lookupKeys.has(key),
+        ),
+      ),
+    );
+    if (!targetAlreadyContains) {
+      const member = this.makeMemberFromTab(tab);
+      this.groups = this.groups.map((group) =>
+        group.id === groupId
+          ? { ...group, members: [...group.members, member] }
+          : group,
+      );
+      changed = true;
+    }
+
+    if (changed) {
+      this.emit();
+    }
+  }
+
+  public removeTab(tab: TrackedTab): void {
+    const lookupKeys = new Set(this.getMemberLookupKeysFromTab(tab));
+    let changed = false;
+    this.groups = this.groups.map((group) => {
+      const members = group.members.filter(
+        (member) =>
+          !this.getMemberLookupKeysFromMember(member).some((key) =>
+            lookupKeys.has(key),
+          ),
+      );
+      if (members.length === group.members.length) {
+        return group;
+      }
+      changed = true;
+      return { ...group, members };
+    });
+    if (changed) {
+      this.emit();
+    }
+  }
+
+  public findGroupForTab(tab: TrackedTab): VirtualGroup | null {
+    const lookupKeys = new Set(this.getMemberLookupKeysFromTab(tab));
+    const group =
+      this.groups.find((candidate) =>
+        candidate.members.some((member) =>
+          this.getMemberLookupKeysFromMember(member).some((key) =>
+            lookupKeys.has(key),
+          ),
+        ),
+      ) ?? null;
+    return group ? this.cloneGroup(group) : null;
+  }
+
+  public getGroupAssignments(tabs: TrackedTab[]): Map<string, VirtualGroup> {
+    const tabsByLookupKey = new Map<string, TrackedTab[]>();
+    tabs.forEach((tab) => {
+      new Set(this.getMemberLookupKeysFromTab(tab)).forEach((key) => {
+        const matchingTabs = tabsByLookupKey.get(key) ?? [];
+        matchingTabs.push(tab);
+        tabsByLookupKey.set(key, matchingTabs);
+      });
+    });
+
+    const assignments = new Map<string, VirtualGroup>();
+    this.groups.forEach((group) => {
+      let clonedGroup: VirtualGroup | null = null;
+      group.members.forEach((member) => {
+        this.getMemberLookupKeysFromMember(member).forEach((key) => {
+          (tabsByLookupKey.get(key) ?? []).forEach((tab) => {
+            if (assignments.has(tab.key)) {
+              return;
+            }
+            clonedGroup ??= this.cloneGroup(group);
+            assignments.set(tab.key, clonedGroup);
+          });
+        });
+      });
+    });
+    return assignments;
   }
 
   public addMemberToGroup(
@@ -249,68 +413,51 @@ export default class TabGroupStore {
     }
 
     let changed = false;
-    this.groups = this.groups
-      .map((group) => {
-        if (group.id === sourceGroupId) {
-          const members = group.members.filter((item) => item.key !== memberKey);
-          if (members.length !== group.members.length) {
-            changed = true;
-          }
-          return {
-            ...group,
-            members,
-          };
+    this.groups = this.groups.map((group) => {
+      if (group.id === sourceGroupId) {
+        const members = group.members.filter((item) => item.key !== memberKey);
+        if (members.length !== group.members.length) {
+          changed = true;
         }
+        return {
+          ...group,
+          members,
+        };
+      }
 
-        if (group.id === targetGroupId) {
-          const existingIndex = group.members.findIndex(
-            (item) => item.key === member.key,
-          );
-          const members = [...group.members];
-          if (targetMemberKey && position) {
-            const nextMember =
-              existingIndex >= 0
-                ? {
-                    ...members[existingIndex],
-                    ...member,
-                    id: members[existingIndex].id,
-                  }
-                : { ...member, id: this.makeID("member") };
-            if (existingIndex >= 0) {
-              members.splice(existingIndex, 1);
-            }
-
-            const targetIndex = members.findIndex(
-              (item) => item.key === targetMemberKey,
-            );
-            if (targetIndex < 0) {
-              return group;
-            }
-
-            const insertIndex = Math.max(
-              0,
-              Math.min(
-                targetIndex + (position === "after" ? 1 : 0),
-                members.length,
-              ),
-            );
-            members.splice(insertIndex, 0, nextMember);
-            changed = true;
-            return {
-              ...group,
-              members,
-            };
-          }
-
+      if (group.id === targetGroupId) {
+        const existingIndex = group.members.findIndex(
+          (item) => item.key === member.key,
+        );
+        const members = [...group.members];
+        if (targetMemberKey && position) {
+          const nextMember =
+            existingIndex >= 0
+              ? {
+                  ...members[existingIndex],
+                  ...member,
+                  id: members[existingIndex].id,
+                }
+              : { ...member, id: this.makeID("member") };
           if (existingIndex >= 0) {
-            members[existingIndex] = {
-              ...members[existingIndex],
-              ...member,
-              id: members[existingIndex].id,
-            };
-          } else {
-            members.push({ ...member, id: this.makeID("member") });
+            members.splice(existingIndex, 1);
           }
+
+          const targetIndex = members.findIndex(
+            (item) => item.key === targetMemberKey,
+          );
+          if (targetIndex < 0) {
+            return group;
+          }
+
+          const insertIndex = Math.max(
+            0,
+            Math.min(
+              targetIndex + (position === "after" ? 1 : 0),
+              members.length,
+            ),
+          );
+          members.splice(insertIndex, 0, nextMember);
           changed = true;
           return {
             ...group,
@@ -318,9 +465,24 @@ export default class TabGroupStore {
           };
         }
 
-        return group;
-      })
-      .filter((group) => group.members.length > 0);
+        if (existingIndex >= 0) {
+          members[existingIndex] = {
+            ...members[existingIndex],
+            ...member,
+            id: members[existingIndex].id,
+          };
+        } else {
+          members.push({ ...member, id: this.makeID("member") });
+        }
+        changed = true;
+        return {
+          ...group,
+          members,
+        };
+      }
+
+      return group;
+    });
 
     if (changed) {
       this.emit();
@@ -329,25 +491,23 @@ export default class TabGroupStore {
 
   public removeMember(groupId: string, memberKey: string): void {
     let changed = false;
-    this.groups = this.groups
-      .map((group) => {
-        if (group.id !== groupId) {
-          return group;
-        }
+    this.groups = this.groups.map((group) => {
+      if (group.id !== groupId) {
+        return group;
+      }
 
-        const members = group.members.filter(
-          (member) => member.key !== memberKey,
-        );
-        if (members.length === group.members.length) {
-          return group;
-        }
-        changed = true;
-        return {
-          ...group,
-          members,
-        };
-      })
-      .filter((group) => group.members.length > 0);
+      const members = group.members.filter(
+        (member) => member.key !== memberKey,
+      );
+      if (members.length === group.members.length) {
+        return group;
+      }
+      changed = true;
+      return {
+        ...group,
+        members,
+      };
+    });
 
     if (changed) {
       this.emit();
@@ -367,7 +527,6 @@ export default class TabGroupStore {
       ),
     );
   }
-
 
   public reorderMember(
     groupId: string,
@@ -518,6 +677,20 @@ export default class TabGroupStore {
     }
   }
 
+  public setCollapsed(groupId: string, collapsed: boolean): void {
+    let changed = false;
+    this.groups = this.groups.map((group) => {
+      if (group.id !== groupId || group.collapsed === collapsed) {
+        return group;
+      }
+      changed = true;
+      return { ...group, collapsed };
+    });
+    if (changed) {
+      this.emit();
+    }
+  }
+
   public setColor(groupId: string, color: string): void {
     let changed = false;
     this.groups = this.groups.map((group) => {
@@ -537,7 +710,8 @@ export default class TabGroupStore {
   }
 
   public findGroupById(groupId: string): VirtualGroup | null {
-    return this.getGroups().find((group) => group.id === groupId) ?? null;
+    const group = this.groups.find((candidate) => candidate.id === groupId);
+    return group ? this.cloneGroup(group) : null;
   }
 
   public getUngroupedTabs(tabs: TrackedTab[]): TrackedTab[] {
@@ -555,6 +729,20 @@ export default class TabGroupStore {
         !this.getMemberLookupKeysFromTab(tab).some((key) =>
           groupedMemberKeys.has(key),
         ),
+    );
+  }
+
+  public getAssignableGroups(tabs: TrackedTab[]): VirtualGroup[] {
+    if (!tabs.length) {
+      return [];
+    }
+
+    const assignments = this.getGroupAssignments(tabs);
+    const currentGroupIds = tabs.map(
+      (tab) => assignments.get(tab.key)?.id ?? null,
+    );
+    return this.getGroups().filter(
+      (group) => !currentGroupIds.every((groupId) => groupId === group.id),
     );
   }
 
@@ -578,9 +766,7 @@ export default class TabGroupStore {
     });
   }
 
-  private getMemberLookupKeysFromMember(
-    member: VirtualGroupMember,
-  ): string[] {
+  private getMemberLookupKeysFromMember(member: VirtualGroupMember): string[] {
     return makeVirtualMemberLookupKeys({
       itemID: member.itemID,
       parentItemID: member.parentItemID,
@@ -588,6 +774,13 @@ export default class TabGroupStore {
       type: member.type,
       title: member.title,
     });
+  }
+
+  private cloneGroup(group: VirtualGroup): VirtualGroup {
+    return {
+      ...group,
+      members: group.members.map((member) => ({ ...member })),
+    };
   }
 
   private buildDefaultGroupName(tab: TrackedTab): string {
@@ -600,7 +793,10 @@ export default class TabGroupStore {
     return tab.title.slice(0, 32) || "New Group";
   }
 
-  private areMembersEqual(a: VirtualGroupMember, b: VirtualGroupMember): boolean {
+  private areMembersEqual(
+    a: VirtualGroupMember,
+    b: VirtualGroupMember,
+  ): boolean {
     return (
       a.key === b.key &&
       a.title === b.title &&

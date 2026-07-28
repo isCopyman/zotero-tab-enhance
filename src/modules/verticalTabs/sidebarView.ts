@@ -1,7 +1,10 @@
 import { getString } from "../../utils/locale";
 import { getGroupColorPalette, getPref } from "../../utils/prefs";
 import TabGroupStore from "./groupStore";
-import { setCollapsibleMeasuredHeight, syncCollapsibleState } from "./collapsible";
+import {
+  setCollapsibleMeasuredHeight,
+  syncCollapsibleState,
+} from "./collapsible";
 import {
   AggregateSection,
   InlineGroupNameEditor,
@@ -21,6 +24,7 @@ export interface SidebarRenderState {
   searchQuery: string;
   viewMode: SidebarViewMode;
   selectedTabKey: string | null;
+  multiSelectedKeys: Set<string>;
   groupNameEditor: InlineGroupNameEditor | null;
   draggedTabKey: string | null;
   draggedGroupId: string | null;
@@ -88,7 +92,11 @@ export default class SidebarViewRenderer {
     },
     handlers: SidebarViewHandlers,
   ): void {
-    if (!elements.listContainer || !elements.countBadge || !elements.headerTitle) {
+    if (
+      !elements.listContainer ||
+      !elements.countBadge ||
+      !elements.headerTitle
+    ) {
       return;
     }
 
@@ -98,7 +106,11 @@ export default class SidebarViewRenderer {
 
     const renderableGroups =
       state.viewMode === "default"
-        ? this.getRenderableGroups(openTabs, state.searchQuery, state.trackedTabsByMemberKey)
+        ? this.getRenderableGroups(
+            openTabs,
+            state.searchQuery,
+            state.trackedTabsByMemberKey,
+          )
         : [];
     const visibleUngroupedTabs =
       state.viewMode === "default"
@@ -109,7 +121,11 @@ export default class SidebarViewRenderer {
     const aggregateSections =
       state.viewMode === "default"
         ? []
-        : this.getAggregateSections(openTabs, state.searchQuery, state.viewMode);
+        : this.getAggregateSections(
+            openTabs,
+            state.searchQuery,
+            state.viewMode,
+          );
 
     handlers.hideContextMenu();
     handlers.updateViewSwitcher();
@@ -201,7 +217,10 @@ export default class SidebarViewRenderer {
       });
 
       visibleUngroupedTabs.forEach((tab) => {
-        if (tab.key === state.dragOverTabKey && state.dragOverPosition === "before") {
+        if (
+          tab.key === state.dragOverTabKey &&
+          state.dragOverPosition === "before"
+        ) {
           elements.listContainer?.appendChild(this.renderDropPlaceholder());
         }
 
@@ -212,7 +231,10 @@ export default class SidebarViewRenderer {
           }),
         );
 
-        if (tab.key === state.dragOverTabKey && state.dragOverPosition === "after") {
+        if (
+          tab.key === state.dragOverTabKey &&
+          state.dragOverPosition === "after"
+        ) {
           elements.listContainer?.appendChild(this.renderDropPlaceholder());
         }
       });
@@ -550,7 +572,7 @@ export default class SidebarViewRenderer {
     }) as HTMLDivElement;
     setCollapsibleMeasuredHeight(
       members,
-      `${Math.max(SIDEBAR.ROW_HEIGHT, renderable.members.length * SIDEBAR.ROW_HEIGHT)}px`,
+      `${renderable.members.length * SIDEBAR.ROW_HEIGHT}px`,
     );
     syncCollapsibleState(members, renderable.group.collapsed);
 
@@ -686,8 +708,14 @@ export default class SidebarViewRenderer {
       classList: ["tab-enhance-inline-group-name-editor"],
       listeners: [
         { type: "click", listener: (event: Event) => event.stopPropagation() },
-        { type: "mousedown", listener: (event: Event) => event.stopPropagation() },
-        { type: "contextmenu", listener: (event: Event) => event.stopPropagation() },
+        {
+          type: "mousedown",
+          listener: (event: Event) => event.stopPropagation(),
+        },
+        {
+          type: "contextmenu",
+          listener: (event: Event) => event.stopPropagation(),
+        },
       ],
     }) as HTMLSpanElement;
 
@@ -785,6 +813,8 @@ export default class SidebarViewRenderer {
     const isSelected = state.selectedTabKey
       ? tab.key === state.selectedTabKey
       : Boolean(tab.isSelected);
+    const isMultiSelected =
+      state.multiSelectedKeys.size > 1 && state.multiSelectedKeys.has(tab.key);
 
     const row = ztoolkit.UI.createElement(this.document, "div", {
       namespace: "html",
@@ -827,10 +857,14 @@ export default class SidebarViewRenderer {
 
     if (isSelected) {
       row.classList.add("is-selected");
-      row.setAttribute("aria-selected", "true");
-    } else {
-      row.setAttribute("aria-selected", "false");
     }
+    if (isMultiSelected) {
+      row.classList.add("is-multi-selected");
+    }
+    row.setAttribute(
+      "aria-selected",
+      isSelected || isMultiSelected ? "true" : "false",
+    );
 
     if (
       (tab.key === state.draggedTabKey && !options.groupId) ||
@@ -994,7 +1028,10 @@ export default class SidebarViewRenderer {
   }
 
   private getDisplayTitle(
-    input: Pick<TrackedTab | VirtualGroupMember, "title" | "itemID" | "parentItemID">,
+    input: Pick<
+      TrackedTab | VirtualGroupMember,
+      "title" | "itemID" | "parentItemID"
+    >,
     metadataDeferred: boolean,
   ): string {
     if (metadataDeferred) {
@@ -1050,7 +1087,10 @@ export default class SidebarViewRenderer {
   }
 
   private getVirtualMemberMetaText(
-    member: Pick<VirtualGroupMember, "type" | "itemID" | "parentItemID" | "isOpen">,
+    member: Pick<
+      VirtualGroupMember,
+      "type" | "itemID" | "parentItemID" | "isOpen"
+    >,
   ): string {
     return this.getLegacyMetaText(member);
   }
@@ -1105,7 +1145,9 @@ export default class SidebarViewRenderer {
     }
     for (const field of fields) {
       const cacheKey =
-        typeof item.id === "number" ? `${item.id}:${field}` : `unknown:${field}`;
+        typeof item.id === "number"
+          ? `${item.id}:${field}`
+          : `unknown:${field}`;
       if (this.itemFieldCache.has(cacheKey)) {
         const cachedValue = this.itemFieldCache.get(cacheKey);
         if (cachedValue) {

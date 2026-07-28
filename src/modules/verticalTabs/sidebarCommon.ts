@@ -1,4 +1,9 @@
-import { SidebarState, TrackedTab, VirtualGroup, VirtualGroupMember } from "./types";
+import {
+  SidebarState,
+  TrackedTab,
+  VirtualGroup,
+  VirtualGroupMember,
+} from "./types";
 
 export const SIDEBAR = {
   DEFAULT_EXPANDED_WIDTH: 260,
@@ -38,7 +43,12 @@ export type AggregateSection = {
 };
 
 export type InlineGroupNameEditor =
-  | { kind: "create"; sourceTabs: TrackedTab[]; value: string }
+  | {
+      kind: "create";
+      sourceTabs: TrackedTab[];
+      sourceMembers?: VirtualGroupMember[];
+      value: string;
+    }
   | { kind: "rename"; groupId: string; value: string };
 
 export type DeferredReaderLoadTab = {
@@ -67,8 +77,8 @@ export type RestoredSidebarState = {
   collapsed: boolean;
   expandedWidth: number;
   searchQuery: string;
+  selectedKeys: string[];
   viewMode: SidebarViewMode;
-  groups: VirtualGroup[];
 };
 
 export type SidebarStateSnapshot = Pick<

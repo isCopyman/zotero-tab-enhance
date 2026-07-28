@@ -1,8 +1,8 @@
 {
   "name": "zotero-tab-enhance",
   "type": "module",
-  "version": "0.5.1",
-  "description": "Tab Enhance is a Zotero add-on that add some useful features to the tab pane.",
+  "version": "0.7.0",
+  "description": "Tab Enhance adds synchronized horizontal and vertical tab grouping to Zotero.",
   "config": {
     "addonName": "Tab Enhance",
     "addonID": "TabEnhance@example.com",
