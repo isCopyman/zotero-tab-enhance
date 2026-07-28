@@ -15,8 +15,8 @@ function assert(condition: unknown, message: string) {
   }
 }
 
-describe("sidebarDrag", () => {
-  it("detects no-op tab drops", () => {
+describe("sidebarDrag", function () {
+  it("detects no-op tab drops", function () {
     assert(
       isNoOpTabDropTarget({
         sourceTabKey: "tab-2",
@@ -37,7 +37,7 @@ describe("sidebarDrag", () => {
     );
   });
 
-  it("detects no-op group member and header drops", () => {
+  it("detects no-op group member and header drops", function () {
     assert(
       isNoOpGroupMemberDropTarget({
         sourceGroupId: "g1",
@@ -82,7 +82,7 @@ describe("sidebarDrag", () => {
     );
   });
 
-  it("reuses prior drag-over position inside hysteresis zone", () => {
+  it("reuses prior drag-over position inside hysteresis zone", function () {
     const row = {
       dataset: { tabKey: "tab-2" },
       getBoundingClientRect: () => ({ top: 0, height: 100 }),
@@ -109,7 +109,33 @@ describe("sidebarDrag", () => {
     );
   });
 
-  it("updates and clears member drop indicators without replacing rows", () => {
+  it("stabilizes a group header around its midpoint", function () {
+    const header = {
+      dataset: { groupId: "g2" },
+      getBoundingClientRect: () => ({ top: 0, height: 100 }),
+    } as HTMLDivElement;
+
+    assert(
+      getDropPosition({
+        row: header,
+        event: { clientY: 54 } as DragEvent,
+        dragState: {
+          draggedTabKey: null,
+          draggedGroupId: null,
+          draggedMemberKey: null,
+          draggedHeaderGroupId: "g3",
+          dragOverTabKey: null,
+          dragOverGroupId: null,
+          dragOverMemberKey: null,
+          dragOverHeaderGroupId: "g2",
+          dragOverPosition: "before",
+        },
+      }) === "before",
+      "expected group reorder direction to remain stable near the midpoint",
+    );
+  });
+
+  it("updates and clears member drop indicators without replacing rows", function () {
     const list = document.createElement("div");
     const sourceGroup = document.createElement("div");
     const targetGroup = document.createElement("div");
@@ -155,7 +181,10 @@ describe("sidebarDrag", () => {
       dragOverPosition: "before",
     });
 
-    assert(sourceRow.parentNode === sourceMembers, "expected source row to remain mounted");
+    assert(
+      sourceRow.parentNode === sourceMembers,
+      "expected source row to remain mounted",
+    );
     assert(
       targetMembers.firstElementChild?.classList.contains(
         "tab-enhance-vertical-tab-placeholder",
@@ -176,7 +205,8 @@ describe("sidebarDrag", () => {
     });
 
     assert(
-      list.querySelectorAll(".tab-enhance-vertical-tab-placeholder").length === 1,
+      list.querySelectorAll(".tab-enhance-vertical-tab-placeholder").length ===
+        1,
       "expected only one placeholder after changing targets",
     );
     assert(
@@ -212,7 +242,62 @@ describe("sidebarDrag", () => {
     );
   });
 
-  it("commits same-group member drops as reorders", () => {
+  it("renders group reorder indicators without changing list layout", function () {
+    const list = document.createElement("div");
+    const firstGroup = document.createElement("div");
+    const secondGroup = document.createElement("div");
+    const sourceGroup = document.createElement("div");
+    [firstGroup, secondGroup, sourceGroup].forEach((group, index) => {
+      group.className = "tab-enhance-vertical-group";
+      group.dataset.groupId = `g${index + 1}`;
+      list.appendChild(group);
+    });
+
+    updateDropIndicator(list, {
+      draggedTabKey: null,
+      draggedGroupId: null,
+      draggedMemberKey: null,
+      draggedHeaderGroupId: "g3",
+      dragOverTabKey: null,
+      dragOverGroupId: null,
+      dragOverMemberKey: null,
+      dragOverHeaderGroupId: "g2",
+      dragOverPosition: "before",
+    });
+
+    assert(
+      secondGroup.classList.contains("is-group-drop-before"),
+      "expected an overlay indicator before the target group",
+    );
+    assert(
+      list.children.length === 3,
+      "expected no layout-changing placeholder element",
+    );
+
+    updateDropIndicator(list, {
+      draggedTabKey: null,
+      draggedGroupId: null,
+      draggedMemberKey: null,
+      draggedHeaderGroupId: "g3",
+      dragOverTabKey: null,
+      dragOverGroupId: null,
+      dragOverMemberKey: null,
+      dragOverHeaderGroupId: "g2",
+      dragOverPosition: "after",
+    });
+
+    assert(
+      secondGroup.classList.contains("is-group-drop-after") &&
+        !secondGroup.classList.contains("is-group-drop-before"),
+      "expected the overlay to move without adding DOM nodes",
+    );
+    assert(
+      !list.querySelector(".tab-enhance-vertical-tab-placeholder"),
+      "expected group reorder to avoid the shared placeholder",
+    );
+  });
+
+  it("commits same-group member drops as reorders", function () {
     let cleared = false;
     const calls: string[] = [];
 
@@ -242,7 +327,7 @@ describe("sidebarDrag", () => {
     );
   });
 
-  it("commits cross-group member drops as moves", () => {
+  it("commits cross-group member drops as moves", function () {
     let cleared = false;
     const calls: string[] = [];
 
@@ -278,7 +363,7 @@ describe("sidebarDrag", () => {
     );
   });
 
-  it("commits cross-group header drops as appends", () => {
+  it("commits cross-group header drops as appends", function () {
     let cleared = false;
     const calls: string[] = [];
 
@@ -314,7 +399,7 @@ describe("sidebarDrag", () => {
     );
   });
 
-  it("commits ungrouped tab drops into groups", () => {
+  it("commits ungrouped tab drops into groups", function () {
     let cleared = false;
     const calls: string[] = [];
     const tab = {
@@ -346,7 +431,7 @@ describe("sidebarDrag", () => {
     );
   });
 
-  it("commits group member drops back to ungrouped tabs", () => {
+  it("commits group member drops back to ungrouped tabs", function () {
     let cleared = false;
     const calls: string[] = [];
     const sourceTab = {

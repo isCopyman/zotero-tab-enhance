@@ -2299,13 +2299,15 @@ export default class VerticalTabSidebar {
       event.dataTransfer.dropEffect = "move";
     }
 
-    const target = this.resolveGroupHeaderDropTargetFromPoint(event.clientY);
-    if (!target) {
+    if (!header || !targetGroupId) {
       this.clearDropIndicator();
       return;
     }
 
-    this.setGroupHeaderDropIndicator(target.groupId, target.position);
+    this.setGroupHeaderDropIndicator(
+      targetGroupId,
+      this.getDropPosition(header, event),
+    );
   };
 
   private readonly handleGroupHeaderDrop = (event: DragEvent) => {
@@ -2332,13 +2334,15 @@ export default class VerticalTabSidebar {
     event.preventDefault();
     event.stopPropagation();
 
-    const target = this.resolveGroupHeaderDropTargetFromPoint(event.clientY);
-    if (!target) {
+    if (!header || !targetGroupId) {
       this.clearDragState();
       return;
     }
 
-    this.commitGroupHeaderDrop(target.groupId, target.position);
+    this.commitGroupHeaderDrop(
+      targetGroupId,
+      this.getDropPosition(header, event),
+    );
   };
 
   private readonly handleGroupHeaderDragEnd = () => {
