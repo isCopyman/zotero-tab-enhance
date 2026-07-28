@@ -14,6 +14,7 @@ reload = Reload Tab
 load-tab = Load Tab
 copy-to-clipboard = Copy Reference to Clipboard
 close-tab = Close Tab
+close-selected-tabs = Close Selected Tabs
 search-tabs = Search tabs...
 no-matching-tabs = No matching tabs
 add-group = Add Group

@@ -87,7 +87,7 @@ export default class SidebarMenuController {
     const selectedTabs = this.lookups.getSelectedTrackedTabs(tabKey);
 
     this.commandController
-      .getContextMenuItems(tracked.tabId)
+      .getContextMenuItemsForTabs(selectedTabs.map((tab) => tab.tabId))
       .forEach((item) =>
         contextMenu.appendChild(this.renderContextMenuItem(contextMenu, item)),
       );
@@ -134,7 +134,7 @@ export default class SidebarMenuController {
       : [];
     if (liveTab) {
       this.commandController
-        .getContextMenuItems(liveTab.tabId)
+        .getContextMenuItemsForTabs(selectedTabs.map((tab) => tab.tabId))
         .forEach((item) =>
           contextMenu.appendChild(
             this.renderContextMenuItem(contextMenu, item),

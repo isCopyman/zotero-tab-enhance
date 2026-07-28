@@ -6,6 +6,7 @@ export type FluentMessageId =
   | 'add-group'
   | 'change-group-color'
   | 'close-group-all'
+  | 'close-selected-tabs'
   | 'close-tab'
   | 'collapse-group'
   | 'copy-to-clipboard'

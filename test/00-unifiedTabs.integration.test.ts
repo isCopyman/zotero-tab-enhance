@@ -15,6 +15,22 @@ async function settle(win: _ZoteroTypes.MainWindow, frames = 4) {
   await Zotero.Promise.delay(50);
 }
 
+function resetSidebarFilters(win: _ZoteroTypes.MainWindow) {
+  const document = win.document;
+  const searchInput = document.querySelector(
+    ".tab-enhance-vertical-tabs-search",
+  ) as HTMLInputElement | null;
+  if (searchInput) {
+    searchInput.value = "";
+    searchInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+  }
+  (
+    document.querySelector(
+      '.tab-enhance-vertical-tabs-view-button[data-view-mode="default"]',
+    ) as HTMLButtonElement | null
+  )?.click();
+}
+
 describe("Unified horizontal and vertical tabs", function () {
   this.timeout(10000);
 
@@ -56,6 +72,7 @@ describe("Unified horizontal and vertical tabs", function () {
     const win = Zotero.getMainWindow() as any;
     const runtimeAddon = (Zotero as any).zotero_tab_enhance;
     const groupStore = runtimeAddon.tabGroupStoreInstances.get(win);
+    resetSidebarFilters(win);
     const group = groupStore.createEmptyGroup("Empty Inbox");
 
     try {

@@ -3,11 +3,7 @@ import { getPref } from "../../utils/prefs";
 import { TrackedTab, VirtualGroupMember } from "./types";
 
 export type TabCommandID =
-  | "close"
-  | "show-in-filesystem"
-  | "reload"
-  | "load"
-  | "copy-to-clipboard";
+  "close" | "show-in-filesystem" | "reload" | "load" | "copy-to-clipboard";
 
 export interface TabCommandItem {
   id: TabCommandID;
@@ -97,6 +93,10 @@ export default class TabCommandController {
     }
   }
 
+  public closeMany(tabIds: Array<string | null>): void {
+    this.normalizeTabIds(tabIds).forEach((tabId) => this.close(tabId));
+  }
+
   public moveOpenTabs(
     tabIds: string[] | string | null,
     targetIndex: number,
@@ -174,6 +174,14 @@ export default class TabCommandController {
     }
   }
 
+  public async showManyInFilesystem(
+    tabIds: Array<string | null>,
+  ): Promise<void> {
+    for (const tabId of this.normalizeTabIds(tabIds)) {
+      await this.showInFilesystem(tabId);
+    }
+  }
+
   public async reload(tabId: string | null): Promise<void> {
     try {
       const entry = this.getNativeTabEntry(tabId);
@@ -220,6 +228,12 @@ export default class TabCommandController {
     }
   }
 
+  public async reloadMany(tabIds: Array<string | null>): Promise<void> {
+    for (const tabId of this.normalizeTabIds(tabIds)) {
+      await this.reload(tabId);
+    }
+  }
+
   public async openAttachmentTab(
     attachmentID: number,
     options: {
@@ -243,23 +257,21 @@ export default class TabCommandController {
   }
 
   public copyReference(tabId: string | null): void {
-    try {
-      const tab = this.getNativeTab(tabId);
-      if (!tab || !isReaderTab(tab)) {
-        return;
-      }
+    this.copyReferences([tabId]);
+  }
 
-      const itemID = tab.data?.itemID;
-      if (typeof itemID !== "number") {
-        return;
-      }
-      const item = Zotero.Items.get(itemID);
-      if (!item) {
-        return;
-      }
-      this.copyReferenceForItem(item);
+  public copyReferences(tabIds: Array<string | null>): void {
+    try {
+      const items = this.normalizeTabIds(tabIds)
+        .map((tabId) => this.getNativeTab(tabId))
+        .filter((tab) => isReaderTab(tab))
+        .map((tab) => tab?.data?.itemID)
+        .filter((itemID): itemID is number => typeof itemID === "number")
+        .map((itemID) => Zotero.Items.get(itemID))
+        .filter(Boolean);
+      this.copyReferencesForItems(items);
     } catch (error) {
-      ztoolkit.log("TabCommandController.copyReference failed", tabId, error);
+      ztoolkit.log("TabCommandController.copyReferences failed", tabIds, error);
     }
   }
 
@@ -289,7 +301,7 @@ export default class TabCommandController {
       if (!item) {
         return;
       }
-      this.copyReferenceForItem(item);
+      this.copyReferencesForItems([item]);
     } catch (error) {
       ztoolkit.log(
         "TabCommandController.copyMemberReference failed",
@@ -300,13 +312,24 @@ export default class TabCommandController {
   }
 
   public getContextMenuItems(tabId: string | null): TabCommandItem[] {
-    const nativeTab = this.getNativeTab(tabId, false);
-    const reader = isReaderTab(nativeTab);
+    return this.getContextMenuItemsForTabs([tabId]);
+  }
+
+  public getContextMenuItemsForTabs(
+    tabIds: Array<string | null>,
+  ): TabCommandItem[] {
+    const normalizedTabIds = this.normalizeTabIds(tabIds);
+    const hasReader = normalizedTabIds.some((tabId) =>
+      isReaderTab(this.getNativeTab(tabId, false)),
+    );
     const items: TabCommandItem[] = [
       {
         id: "close",
-        label: getString("close-tab"),
-        handler: () => this.close(tabId),
+        label:
+          normalizedTabIds.length > 1
+            ? getString("close-selected-tabs")
+            : getString("close-tab"),
+        handler: () => this.closeMany(normalizedTabIds),
       },
     ];
 
@@ -314,8 +337,8 @@ export default class TabCommandController {
       items.push({
         id: "copy-to-clipboard",
         label: getString("copy-to-clipboard"),
-        disabled: !reader,
-        handler: () => this.copyReference(tabId),
+        disabled: !hasReader,
+        handler: () => this.copyReferences(normalizedTabIds),
       });
     }
 
@@ -323,8 +346,8 @@ export default class TabCommandController {
       items.push({
         id: "show-in-filesystem",
         label: getString("show-in-filesystem"),
-        disabled: !reader,
-        handler: () => this.showInFilesystem(tabId),
+        disabled: !hasReader,
+        handler: () => this.showManyInFilesystem(normalizedTabIds),
       });
     }
 
@@ -332,12 +355,22 @@ export default class TabCommandController {
       items.push({
         id: "reload",
         label: getString("reload"),
-        disabled: !reader,
-        handler: () => this.reload(tabId),
+        disabled: !hasReader,
+        handler: () => this.reloadMany(normalizedTabIds),
       });
     }
 
     return items;
+  }
+
+  private normalizeTabIds(tabIds: Array<string | null>): string[] {
+    return Array.from(
+      new Set(
+        tabIds.filter((tabId): tabId is string =>
+          Boolean(tabId && tabId !== "zotero-pane"),
+        ),
+      ),
+    );
   }
 
   public getVirtualMemberContextMenuItems(
@@ -506,9 +539,15 @@ export default class TabCommandController {
     return null;
   }
 
-  private copyReferenceForItem(item: any): void {
-    const topLevelItem = item.topLevelItem ?? item;
-    let items = [topLevelItem];
+  private copyReferencesForItems(sourceItems: any[]): void {
+    let items = Array.from(
+      new Map(
+        sourceItems
+          .filter(Boolean)
+          .map((item) => item.topLevelItem ?? item)
+          .map((item) => [item.id ?? item.key ?? item, item]),
+      ).values(),
+    );
 
     let format = Zotero.QuickCopy.getFormatFromURL(
       Zotero.QuickCopy.lastActiveURL,
