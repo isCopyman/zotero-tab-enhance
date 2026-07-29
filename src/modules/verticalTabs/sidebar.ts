@@ -152,6 +152,28 @@ export default class VerticalTabSidebar {
       return;
     }
 
+    this.scrollListByWheel(event);
+  }
+
+  private handleDragWheel(event: WheelEvent): void {
+    if (
+      !this.listContainer ||
+      (!this.draggedTabKey &&
+        !this.draggedMemberKey &&
+        !this.draggedHeaderGroupId)
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    this.scrollListByWheel(event);
+  }
+
+  private scrollListByWheel(event: WheelEvent): void {
+    if (!this.listContainer) {
+      return;
+    }
     const deltaMultiplier =
       event.deltaMode === 1
         ? 16
@@ -340,6 +362,10 @@ export default class VerticalTabSidebar {
     this.clearDragState();
   };
 
+  private readonly handleWindowWheel = (event: WheelEvent) => {
+    this.handleDragWheel(event);
+  };
+
   constructor(
     window: _ZoteroTypes.MainWindow,
     tracker: TabTrackerService,
@@ -432,6 +458,7 @@ export default class VerticalTabSidebar {
     });
     this.window.addEventListener("mouseup", this.handleResizeEnd);
     this.window.addEventListener("dragend", this.handleWindowDragEnd, true);
+    this.window.addEventListener("wheel", this.handleWindowWheel, true);
     this.window.addEventListener("keydown", this.handleGlobalKeyDown, true);
     ztoolkit.log("VerticalTabSidebar initialized");
   }
@@ -576,6 +603,7 @@ export default class VerticalTabSidebar {
     this.pendingMemberOpenPromises.clear();
     this.window.removeEventListener("mouseup", this.handleResizeEnd);
     this.window.removeEventListener("dragend", this.handleWindowDragEnd, true);
+    this.window.removeEventListener("wheel", this.handleWindowWheel, true);
     this.window.removeEventListener("keydown", this.handleGlobalKeyDown, true);
 
     removeSidebarLayout({
@@ -2402,11 +2430,11 @@ export default class VerticalTabSidebar {
   }
 
   private getOrderedOpenTabKeys(): string[] {
-    return this.tracker
+    const openTabs = this.tracker
       .getTabs()
       .map((tab) => this.normalizeTab(tab))
-      .filter((tab) => this.shouldRenderTab(tab) && tab.isOpen && tab.tabId)
-      .map((tab) => tab.key);
+      .filter((tab) => this.shouldRenderTab(tab) && tab.isOpen && tab.tabId);
+    return this.groupStore.getTabsInSharedOrder(openTabs).map((tab) => tab.key);
   }
 
   private getSelectedTrackedTabs(targetTabKey: string): TrackedTab[] {
