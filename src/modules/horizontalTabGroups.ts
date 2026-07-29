@@ -351,7 +351,9 @@ export default class HorizontalTabGroups {
       mouseEvent.ctrlKey || mouseEvent.metaKey || mouseEvent.shiftKey;
     this.selectionStore.applyPointerSelection({
       key: tab.key,
-      orderedKeys: this.getOpenTabs().map((item) => item.key),
+      orderedKeys: this.groupStore
+        .getTabsInSharedOrder(this.getOpenTabs())
+        .map((item) => item.key),
       toggle: mouseEvent.ctrlKey || mouseEvent.metaKey,
       range: mouseEvent.shiftKey,
     });
@@ -386,36 +388,18 @@ export default class HorizontalTabGroups {
     }
     const tabs = this.getNativeTabs();
     const lookup = this.createLookupSnapshot();
-    const groupIdByTabId = new Map<string, string>();
-    const tabsByGroupId = new Map<string, NativeTab[]>();
-    tabs.forEach((tab) => {
-      const tracked = lookup.trackedByTabId.get(tab.id);
-      const group = tracked
-        ? lookup.groupsByTabKey.get(tracked.key)
-        : undefined;
-      if (!group) {
-        return;
-      }
-      groupIdByTabId.set(tab.id, group.id);
-      const groupedTabs = tabsByGroupId.get(group.id) ?? [];
-      groupedTabs.push(tab);
-      tabsByGroupId.set(group.id, groupedTabs);
-    });
-
-    const emittedGroups = new Set<string>();
-    const target: NativeTab[] = [];
-    tabs.forEach((tab) => {
-      const groupId = groupIdByTabId.get(tab.id);
-      if (!groupId) {
-        target.push(tab);
-        return;
-      }
-      if (emittedGroups.has(groupId)) {
-        return;
-      }
-      emittedGroups.add(groupId);
-      target.push(...(tabsByGroupId.get(groupId) ?? []));
-    });
+    const nativeTabsById = new Map(tabs.map((tab) => [tab.id, tab]));
+    const orderedTrackedTabs = this.groupStore.getTabsInSharedOrder(
+      lookup.openTabs,
+    );
+    const orderedNativeTabs = orderedTrackedTabs
+      .map((tab) => (tab.tabId ? nativeTabsById.get(tab.tabId) : undefined))
+      .filter((tab): tab is NativeTab => Boolean(tab));
+    const orderedNativeIds = new Set(orderedNativeTabs.map((tab) => tab.id));
+    const target = [
+      ...tabs.filter((tab) => !orderedNativeIds.has(tab.id)),
+      ...orderedNativeTabs,
+    ];
 
     this.reordering = true;
     try {
