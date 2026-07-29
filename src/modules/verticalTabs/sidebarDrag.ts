@@ -27,6 +27,33 @@ export function createSidebarDragState(): SidebarDragState {
   };
 }
 
+export function getDragAutoScrollDelta(args: {
+  clientY: number;
+  containerTop: number;
+  containerBottom: number;
+}): number {
+  const { clientY, containerTop, containerBottom } = args;
+  const height = Math.max(0, containerBottom - containerTop);
+  const edgeSize = Math.min(SIDEBAR.DRAG_AUTO_SCROLL_EDGE_PX, height / 2);
+  if (edgeSize <= 0) {
+    return 0;
+  }
+
+  const topDistance = clientY - containerTop;
+  if (topDistance < edgeSize) {
+    const intensity = Math.min(1, Math.max(0, 1 - topDistance / edgeSize));
+    return -Math.ceil(intensity * SIDEBAR.DRAG_AUTO_SCROLL_MAX_STEP_PX);
+  }
+
+  const bottomDistance = containerBottom - clientY;
+  if (bottomDistance < edgeSize) {
+    const intensity = Math.min(1, Math.max(0, 1 - bottomDistance / edgeSize));
+    return Math.ceil(intensity * SIDEBAR.DRAG_AUTO_SCROLL_MAX_STEP_PX);
+  }
+
+  return 0;
+}
+
 export function isNoOpTabDropTarget(args: {
   sourceTabKey: string | null;
   targetTabKey: string | null;
