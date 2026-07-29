@@ -25,6 +25,7 @@ import {
   commitGroupMemberToTabDrop,
   commitTabToGroupDrop,
   createSidebarDragState,
+  getDragAutoScrollDelta,
   getDropPosition as resolveDropPosition,
   getSortableGroupHeaderFromEventTarget,
   getSortableRowFromEventTarget,
@@ -186,6 +187,19 @@ export default class VerticalTabSidebar {
   private readonly handleListDragOver = (event: DragEvent) => {
     if (!this.listContainer) {
       return;
+    }
+
+    if (
+      this.draggedTabKey ||
+      this.draggedMemberKey ||
+      this.draggedHeaderGroupId
+    ) {
+      const rect = this.listContainer.getBoundingClientRect();
+      this.listContainer.scrollTop += getDragAutoScrollDelta({
+        clientY: event.clientY,
+        containerTop: rect.top,
+        containerBottom: rect.bottom,
+      });
     }
 
     if (this.draggedHeaderGroupId) {
