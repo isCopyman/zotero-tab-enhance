@@ -145,6 +145,67 @@ describe("TabGroupStore", function () {
     );
   });
 
+  it("builds one shared group, member, and ungrouped tab order", function () {
+    const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
+    const groupASecond = makeTab({
+      key: "tab:2",
+      tabId: "2",
+      itemID: 2,
+      nativeIndex: 4,
+    });
+    const ungroupedFirst = makeTab({
+      key: "tab:3",
+      tabId: "3",
+      itemID: 3,
+      nativeIndex: 1,
+    });
+    const groupBOnly = makeTab({
+      key: "tab:4",
+      tabId: "4",
+      itemID: 4,
+      nativeIndex: 2,
+    });
+    const groupAFirst = makeTab({
+      key: "tab:1",
+      tabId: "1",
+      itemID: 1,
+      nativeIndex: 3,
+    });
+    const ungroupedSecond = makeTab({
+      key: "tab:5",
+      tabId: "5",
+      itemID: 5,
+      nativeIndex: 5,
+    });
+    store.setGroups([
+      makeGroup({
+        id: "group-a",
+        members: [
+          makeMember({ id: "member-a1", key: "item:1", itemID: 1 }),
+          makeMember({ id: "member-a2", key: "item:2", itemID: 2 }),
+        ],
+      }),
+      makeGroup({
+        id: "group-b",
+        members: [makeMember({ id: "member-b1", key: "item:4", itemID: 4 })],
+      }),
+    ]);
+
+    const ordered = store.getTabsInSharedOrder([
+      groupASecond,
+      ungroupedFirst,
+      groupBOnly,
+      groupAFirst,
+      ungroupedSecond,
+    ]);
+
+    assert(
+      JSON.stringify(ordered.map((tab) => tab.key)) ===
+        JSON.stringify(["tab:1", "tab:2", "tab:4", "tab:3", "tab:5"]),
+      "expected group and member order before native ungrouped order",
+    );
+  });
+
   it("creates one group containing all requested tabs", function () {
     const store = new TabGroupStore({} as _ZoteroTypes.MainWindow);
     const firstTab = makeTab({

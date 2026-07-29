@@ -732,6 +732,41 @@ export default class TabGroupStore {
     );
   }
 
+  public getTabsInSharedOrder(tabs: TrackedTab[]): TrackedTab[] {
+    const tabsByLookupKey = new Map<string, TrackedTab>();
+    tabs.forEach((tab) => {
+      this.getMemberLookupKeysFromTab(tab).forEach((key) => {
+        if (!tabsByLookupKey.has(key)) {
+          tabsByLookupKey.set(key, tab);
+        }
+      });
+    });
+
+    const emittedTabs = new Set<TrackedTab>();
+    const orderedTabs: TrackedTab[] = [];
+    this.groups.forEach((group) => {
+      group.members.forEach((member) => {
+        const tab = this.getMemberLookupKeysFromMember(member)
+          .map((key) => tabsByLookupKey.get(key) ?? null)
+          .find((candidate): candidate is TrackedTab =>
+            Boolean(candidate && !emittedTabs.has(candidate)),
+          );
+        if (!tab) {
+          return;
+        }
+        emittedTabs.add(tab);
+        orderedTabs.push(tab);
+      });
+    });
+
+    tabs.forEach((tab) => {
+      if (!emittedTabs.has(tab)) {
+        orderedTabs.push(tab);
+      }
+    });
+    return orderedTabs;
+  }
+
   public getAssignableGroups(tabs: TrackedTab[]): VirtualGroup[] {
     if (!tabs.length) {
       return [];
