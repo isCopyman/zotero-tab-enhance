@@ -1,6 +1,7 @@
 import {
   commitGroupMemberDrop,
   commitGroupMemberToTabDrop,
+  getDragAutoScrollDelta,
   getDropPosition,
   isNoOpGroupHeaderDropTarget,
   isNoOpGroupMemberDropTarget,
@@ -16,6 +17,33 @@ function assert(condition: unknown, message: string) {
 }
 
 describe("sidebarDrag", function () {
+  it("auto-scrolls toward the nearest list edge during a drag", function () {
+    assert(
+      getDragAutoScrollDelta({
+        clientY: 101,
+        containerTop: 100,
+        containerBottom: 500,
+      }) < 0,
+      "expected upward scrolling near the top edge",
+    );
+    assert(
+      getDragAutoScrollDelta({
+        clientY: 499,
+        containerTop: 100,
+        containerBottom: 500,
+      }) > 0,
+      "expected downward scrolling near the bottom edge",
+    );
+    assert(
+      getDragAutoScrollDelta({
+        clientY: 300,
+        containerTop: 100,
+        containerBottom: 500,
+      }) === 0,
+      "expected no automatic scrolling away from the edges",
+    );
+  });
+
   it("detects no-op tab drops", function () {
     assert(
       isNoOpTabDropTarget({
