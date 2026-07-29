@@ -13,6 +13,7 @@ type MountSidebarLayoutOptions = {
   onCreateGroup: () => void;
   onSearchInput: (value: string) => void;
   onViewModeChange: (mode: SidebarViewMode) => void;
+  onListWheel: (event: WheelEvent) => void;
   onListDragOver: (event: DragEvent) => void;
   onListDrop: (event: DragEvent) => void;
   onResizeStart: () => void;
@@ -170,6 +171,9 @@ export function mountSidebarLayout(
       },
     ],
   }) as HTMLDivElement;
+  listContainer.addEventListener("wheel", options.onListWheel, {
+    passive: true,
+  });
 
   const contextMenu = ztoolkit.UI.createElement(options.document, "menupopup", {
     classList: ["tab-enhance-vertical-tabs-context-menu"],
