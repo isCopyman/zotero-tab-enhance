@@ -142,6 +142,25 @@ export default class VerticalTabSidebar {
     }
   };
 
+  private handleListWheel(event: WheelEvent): void {
+    if (!this.listContainer) {
+      return;
+    }
+
+    event.stopPropagation();
+    if (!event.defaultPrevented) {
+      return;
+    }
+
+    const deltaMultiplier =
+      event.deltaMode === 1
+        ? 16
+        : event.deltaMode === 2
+          ? this.listContainer.clientHeight
+          : 1;
+    this.listContainer.scrollTop += event.deltaY * deltaMultiplier;
+  }
+
   private readonly handleListDragOver = (event: DragEvent) => {
     if (!this.listContainer) {
       return;
@@ -601,6 +620,7 @@ export default class VerticalTabSidebar {
         this.render(this.tracker.getSnapshot());
       },
       onViewModeChange: (mode) => this.setViewMode(mode),
+      onListWheel: (event) => this.handleListWheel(event),
       onListDragOver: this.handleListDragOver,
       onListDrop: this.handleListDrop,
       onResizeStart: () => {
