@@ -7,6 +7,7 @@ import {
   isNoOpGroupMemberDropTarget,
   isNoOpTabDropTarget,
   commitTabToGroupDrop,
+  resolveGroupHeaderDropTargetFromPoint,
   updateDropIndicator,
 } from "../../src/modules/verticalTabs/sidebarDrag";
 
@@ -17,6 +18,44 @@ function assert(condition: unknown, message: string) {
 }
 
 describe("sidebarDrag", function () {
+  it("maps expanded group bodies and gaps to the nearest insertion line", function () {
+    const list = document.createElement("div");
+    const makeGroup = (groupId: string, top: number, bottom: number) => {
+      const group = document.createElement("div");
+      const header = document.createElement("div");
+      group.className = "tab-enhance-vertical-group";
+      group.dataset.groupId = groupId;
+      group.getBoundingClientRect = () => ({ top, bottom }) as DOMRect;
+      header.className = "tab-enhance-vertical-group-header";
+      header.dataset.sortable = "true";
+      header.dataset.sortKind = "groups";
+      group.appendChild(header);
+      list.appendChild(group);
+    };
+    makeGroup("g1", 0, 100);
+    makeGroup("g2", 112, 400);
+    makeGroup("g3", 412, 452);
+
+    const gapTarget = resolveGroupHeaderDropTargetFromPoint(list, 108);
+    assert(
+      gapTarget?.groupId === "g2" && gapTarget.position === "before",
+      "expected the gap to resolve to the next group boundary",
+    );
+
+    const expandedBodyTarget = resolveGroupHeaderDropTargetFromPoint(list, 350);
+    assert(
+      expandedBodyTarget?.groupId === "g3" &&
+        expandedBodyTarget.position === "before",
+      "expected an expanded body to resolve to its nearest boundary",
+    );
+
+    const endTarget = resolveGroupHeaderDropTargetFromPoint(list, 480);
+    assert(
+      endTarget?.groupId === "g3" && endTarget.position === "after",
+      "expected the list end to resolve after the final group",
+    );
+  });
+
   it("auto-scrolls toward the nearest list edge during a drag", function () {
     assert(
       getDragAutoScrollDelta({
