@@ -32,6 +32,7 @@ interface TabLookupSnapshot {
 }
 
 const PILL_GAP = 6;
+export const MAX_HORIZONTAL_TAB_MOVES_PER_FRAME = 2;
 
 export default class HorizontalTabGroups {
   private readonly document: Document;
@@ -41,6 +42,11 @@ export default class HorizontalTabGroups {
   private observer: MutationObserver | null = null;
   private rafPending = false;
   private reordering = false;
+  private reconcileFrame: number | null = null;
+  private reconcileRequested = false;
+  private renderAfterReconcile = false;
+  private observerPausedForReconcile = false;
+  private stalledReconcileFrames = 0;
   private draggedTabId: string | null = null;
   private draggedGroupId: string | null = null;
   private pillWidths = new Map<string, number>();
@@ -133,6 +139,14 @@ export default class HorizontalTabGroups {
   }
 
   public destroy(): void {
+    if (this.reconcileFrame != null) {
+      this.window.cancelAnimationFrame(this.reconcileFrame);
+      this.reconcileFrame = null;
+    }
+    this.reconcileRequested = false;
+    this.renderAfterReconcile = false;
+    this.observerPausedForReconcile = false;
+    this.stalledReconcileFrames = 0;
     this.unsubscribeGroups?.();
     this.unsubscribeGroups = undefined;
     this.unsubscribeSelection?.();
@@ -158,6 +172,14 @@ export default class HorizontalTabGroups {
   }
 
   public scheduleRender(): void {
+    if (
+      this.reordering ||
+      this.reconcileRequested ||
+      this.reconcileFrame != null
+    ) {
+      this.renderAfterReconcile = true;
+      return;
+    }
     if (this.rafPending || !this.container) {
       return;
     }
@@ -383,14 +405,34 @@ export default class HorizontalTabGroups {
   };
 
   public reconcile(): void {
-    if (this.reordering || !this.tabsAPI) {
+    if (!this.tabsAPI) {
       return;
     }
+    this.reconcileRequested = true;
+    this.requestReconcileFrame();
+  }
+
+  private requestReconcileFrame(): void {
+    if (!this.tabsAPI || this.reordering || this.reconcileFrame != null) {
+      return;
+    }
+    this.reconcileFrame = this.window.requestAnimationFrame(() => {
+      this.reconcileFrame = null;
+      this.runReconcileBatch();
+    });
+  }
+
+  private runReconcileBatch(): void {
+    if (!this.tabsAPI) {
+      this.finishReconcile();
+      return;
+    }
+    this.reconcileRequested = false;
     const tabs = this.getNativeTabs();
-    const lookup = this.createLookupSnapshot();
+    const initialIds = tabs.map((tab) => tab.id);
     const nativeTabsById = new Map(tabs.map((tab) => [tab.id, tab]));
     const orderedTrackedTabs = this.groupStore.getTabsInSharedOrder(
-      lookup.openTabs,
+      this.getOpenTabs(),
     );
     const orderedNativeTabs = orderedTrackedTabs
       .map((tab) => (tab.tabId ? nativeTabsById.get(tab.tabId) : undefined))
@@ -400,17 +442,85 @@ export default class HorizontalTabGroups {
       ...tabs.filter((tab) => !orderedNativeIds.has(tab.id)),
       ...orderedNativeTabs,
     ];
+    const targetIds = target.map((tab) => tab.id);
+    const orderAlreadyMatches =
+      initialIds.length === targetIds.length &&
+      initialIds.every((tabId, index) => tabId === targetIds[index]);
+    if (orderAlreadyMatches) {
+      this.stalledReconcileFrames = 0;
+      if (this.reconcileRequested) {
+        this.requestReconcileFrame();
+      } else {
+        this.finishReconcile();
+      }
+      return;
+    }
 
+    let moveCount = 0;
+    let failed = false;
+    this.pauseObservationForReconcile();
     this.reordering = true;
     try {
       for (let index = 1; index < target.length; index += 1) {
         const current = this.getNativeTabs();
         if (current[index]?.id !== target[index].id) {
           this.tabsAPI.move(target[index].id, index);
+          moveCount += 1;
+          if (moveCount >= MAX_HORIZONTAL_TAB_MOVES_PER_FRAME) {
+            break;
+          }
         }
       }
+    } catch (error) {
+      failed = true;
+      ztoolkit.log("HorizontalTabGroups reconcile failed", error);
     } finally {
       this.reordering = false;
+    }
+    this.renderAfterReconcile ||= moveCount > 0;
+
+    const currentIds = this.getNativeTabs().map((tab) => tab.id);
+    const orderMatches =
+      currentIds.length === targetIds.length &&
+      currentIds.every((tabId, index) => tabId === targetIds[index]);
+    const madeProgress =
+      currentIds.length !== initialIds.length ||
+      currentIds.some((tabId, index) => tabId !== initialIds[index]);
+    if (!orderMatches && moveCount > 0 && !madeProgress) {
+      this.stalledReconcileFrames += 1;
+      if (this.stalledReconcileFrames >= 2) {
+        this.finishReconcile();
+        return;
+      }
+    } else {
+      this.stalledReconcileFrames = 0;
+    }
+    if (!failed && (!orderMatches || this.reconcileRequested)) {
+      this.requestReconcileFrame();
+      return;
+    }
+    this.finishReconcile();
+  }
+
+  private pauseObservationForReconcile(): void {
+    if (this.observerPausedForReconcile) {
+      return;
+    }
+    this.observer?.disconnect();
+    this.observerPausedForReconcile = true;
+  }
+
+  private finishReconcile(): void {
+    this.reconcileRequested = false;
+    this.stalledReconcileFrames = 0;
+    if (this.observerPausedForReconcile) {
+      this.observerPausedForReconcile = false;
+      this.observeContainer();
+    }
+    const shouldRender = this.renderAfterReconcile;
+    this.renderAfterReconcile = false;
+    if (shouldRender) {
+      this.scheduleRender();
     }
   }
 
@@ -468,6 +578,14 @@ export default class HorizontalTabGroups {
   }
 
   private render(): void {
+    if (
+      this.reordering ||
+      this.reconcileRequested ||
+      this.reconcileFrame != null
+    ) {
+      this.renderAfterReconcile = true;
+      return;
+    }
     if (!this.container || !this.overlay) {
       return;
     }
