@@ -2364,10 +2364,9 @@ export default class VerticalTabSidebar {
       return;
     }
 
-    const target = this.resolveGroupHeaderDropTargetFromPoint(event.clientY);
     this.setGroupHeaderDropIndicator(
-      target?.groupId ?? null,
-      target?.position ?? null,
+      targetGroupId,
+      this.getDropPosition(header, event),
     );
   };
 
@@ -2400,12 +2399,10 @@ export default class VerticalTabSidebar {
       return;
     }
 
-    const target = this.resolveGroupHeaderDropTargetFromPoint(event.clientY);
-    if (!target?.groupId) {
-      this.clearDragState();
-      return;
-    }
-    this.commitGroupHeaderDrop(target.groupId, target.position);
+    this.commitGroupHeaderDrop(
+      targetGroupId,
+      this.getDropPosition(header, event),
+    );
   };
 
   private readonly handleGroupHeaderDragEnd = () => {
@@ -3332,6 +3329,7 @@ export default class VerticalTabSidebar {
       this.dragOverHeaderGroupId === groupId &&
       this.dragOverPosition === position
     ) {
+      this.updateDropIndicator();
       return;
     }
 
@@ -3351,6 +3349,7 @@ export default class VerticalTabSidebar {
       !this.dragOverHeaderGroupId &&
       !this.dragOverPosition
     ) {
+      this.updateDropIndicator();
       return;
     }
 

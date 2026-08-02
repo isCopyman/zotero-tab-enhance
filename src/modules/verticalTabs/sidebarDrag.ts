@@ -255,48 +255,53 @@ export function resolveGroupHeaderDropTargetFromPoint(
     return null;
   }
 
-  const candidates = groups.flatMap((group, index) => {
+  const firstGroup = groups[0];
+  const firstRect = firstGroup.getBoundingClientRect();
+  if (clientY < firstRect.top) {
+    return {
+      groupId: firstGroup.dataset.groupId ?? null,
+      position: "before",
+    };
+  }
+
+  for (const group of groups) {
     const groupId = group.dataset.groupId ?? null;
     const header = group.querySelector(
       '.tab-enhance-vertical-group-header[data-sortable="true"][data-sort-kind="groups"]',
-    );
+    ) as HTMLDivElement | null;
     if (!groupId || !header) {
-      return [];
+      continue;
     }
 
-    const rect = group.getBoundingClientRect();
-    const result: Array<{
-      groupId: string;
-      position: DropPosition;
-      clientY: number;
-    }> = [
-      {
-        groupId,
-        position: "before",
-        clientY: rect.top,
-      },
-    ];
-    if (index === groups.length - 1) {
-      result.push({
-        groupId,
-        position: "after",
-        clientY: rect.bottom,
-      });
+    const groupRect = group.getBoundingClientRect();
+    const headerRect = header.getBoundingClientRect();
+    const headerMidY = headerRect.top + headerRect.height / 2;
+    const footerZoneTop = Math.max(
+      headerRect.bottom + 12,
+      groupRect.bottom - 16,
+    );
+
+    if (clientY >= groupRect.top && clientY <= groupRect.bottom) {
+      if (clientY <= headerMidY) {
+        return {
+          groupId,
+          position: "before",
+        };
+      }
+      if (clientY >= footerZoneTop) {
+        return {
+          groupId,
+          position: "after",
+        };
+      }
+      return null;
     }
-    return result;
-  });
-  if (!candidates.length) {
-    return null;
   }
 
-  const nearest = candidates.reduce((current, candidate) =>
-    Math.abs(candidate.clientY - clientY) < Math.abs(current.clientY - clientY)
-      ? candidate
-      : current,
-  );
+  const lastGroup = groups[groups.length - 1];
   return {
-    groupId: nearest.groupId,
-    position: nearest.position,
+    groupId: lastGroup.dataset.groupId ?? null,
+    position: "after",
   };
 }
 
