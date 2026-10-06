@@ -205,7 +205,12 @@ export default class TabTrackerService {
 
   private readRuntimeTabs(): Array<RuntimeTabLike & { id: string }> {
     const internalTabs = this.toRuntimeTabs(this.window.Zotero_Tabs._tabs);
-    const stateTabs = this.toRuntimeTabs(this.window.Zotero_Tabs.getState?.());
+    const rawStateTabs = this.toRuntimeTabs(this.window.Zotero_Tabs.getState?.());
+    // getState() carries no tab ids and is paired with _tabs by index. Another add-on that
+    // wraps getState (e.g. to keep its tabs out of the saved session) can shorten it; then
+    // the pairing would hand every later tab its neighbour's data, so use _tabs alone.
+    const stateTabs =
+      rawStateTabs.length === internalTabs.length ? rawStateTabs : [];
     const mergedTabs: Array<RuntimeTabLike & { id: string }> = [];
 
     internalTabs.forEach((internalTab, index) => {
