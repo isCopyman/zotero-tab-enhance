@@ -96,14 +96,10 @@ export default class VerticalTabSidebar {
   private pendingGroupToggleTimers = new Map<string, number>();
   private pendingMemberOpenPromises = new Map<string, Promise<boolean>>();
   private groupNameEditor: InlineGroupNameEditor | null = null;
-  private readonly displayItemIDCache = new Map<string, number | null>();
-  private readonly itemFieldCache = new Map<string, string>();
   private pendingRenderSnapshot: TabTrackerSnapshot | null = null;
   private pendingRenderTimer: number | null = null;
   private lastRenderedSnapshotStructure: string | null = null;
   private pendingReaderLoadRefreshTimer: number | null = null;
-  private displayTitleMode = "title";
-  private displaySubtitleMode = "source";
   private metadataDeferredUntil = 0;
   private metadataResumeTimer: number | null = null;
   private isResizing: boolean = false;
@@ -407,6 +403,11 @@ export default class VerticalTabSidebar {
       this.window,
       this.document,
       this.groupStore,
+      () => {
+        if (this.initialized) {
+          this.requestRender(this.tracker.getSnapshot());
+        }
+      },
     );
   }
 
@@ -3433,18 +3434,7 @@ export default class VerticalTabSidebar {
       "title" | "itemID" | "parentItemID"
     >,
   ): string {
-    if (this.isMetadataDeferred()) {
-      return input.title?.trim() || "Untitled";
-    }
-
-    if (this.displayTitleMode === "shortTitle") {
-      const item = this.getDisplayItem(input);
-      const shortTitle = this.getItemField(item, ["shortTitle"]);
-      if (shortTitle) {
-        return shortTitle;
-      }
-    }
-    return input.title?.trim() || "Untitled";
+    return this.viewRenderer.getDisplayTitle(input, this.isMetadataDeferred());
   }
 
   private getDisplaySubtitle(
@@ -3453,33 +3443,8 @@ export default class VerticalTabSidebar {
       "type" | "itemID" | "parentItemID" | "isOpen"
     >,
   ): string {
-    if (this.isMetadataDeferred()) {
-      return this.getLegacyMetaText(input);
-    }
-
-    switch (this.displaySubtitleMode) {
-      case "none":
-        return "";
-      case "typeAndItem":
-        return this.getLegacyMetaText(input);
-      case "creatorYear": {
-        const item = this.getDisplayItem(input);
-        return (
-          this.getCreatorYearText(item) ||
-          this.getSourceText(item) ||
-          this.getLegacyMetaText(input)
-        );
-      }
-      case "source":
-      default: {
-        const item = this.getDisplayItem(input);
-        return (
-          this.getSourceText(item) ||
-          this.getCreatorYearText(item) ||
-          this.getLegacyMetaText(input)
-        );
-      }
-    }
+    // One implementation for both render paths: the renderer's.
+    return this.viewRenderer.getDisplaySubtitle(input, this.isMetadataDeferred());
   }
 
   private getMetaText(tab: TrackedTab): string {
@@ -3512,86 +3477,6 @@ export default class VerticalTabSidebar {
       parts.push(`item ${input.itemID}`);
     }
     return parts.join(" · ");
-  }
-
-  private getDisplayItem(
-    input: Pick<TrackedTab | VirtualGroupMember, "itemID" | "parentItemID">,
-  ): any | null {
-    const ids = [input.parentItemID, input.itemID].filter(
-      (value, index, array): value is number =>
-        typeof value === "number" && array.indexOf(value) === index,
-    );
-    const cacheKey = ids.length ? ids.join("|") : "none";
-    if (this.displayItemIDCache.has(cacheKey)) {
-      const cachedItemID = this.displayItemIDCache.get(cacheKey);
-      return typeof cachedItemID === "number"
-        ? (Zotero.Items.get(cachedItemID) ?? null)
-        : null;
-    }
-    for (const id of ids) {
-      const item = Zotero.Items.get(id);
-      if (item) {
-        this.displayItemIDCache.set(cacheKey, id);
-        return item;
-      }
-    }
-    this.displayItemIDCache.set(cacheKey, null);
-    return null;
-  }
-
-  private getItemField(item: any | null, fields: string[]): string {
-    if (!item) {
-      return "";
-    }
-    for (const field of fields) {
-      const cacheKey =
-        typeof item.id === "number"
-          ? `${item.id}:${field}`
-          : `unknown:${field}`;
-      if (this.itemFieldCache.has(cacheKey)) {
-        const cachedValue = this.itemFieldCache.get(cacheKey);
-        if (cachedValue) {
-          return cachedValue;
-        }
-        continue;
-      }
-      try {
-        const value = item.getField(field);
-        if (typeof value === "string" && value.trim()) {
-          const normalizedValue = value.trim();
-          this.itemFieldCache.set(cacheKey, normalizedValue);
-          return normalizedValue;
-        }
-      } catch {
-        this.itemFieldCache.set(cacheKey, "");
-        continue;
-      }
-      this.itemFieldCache.set(cacheKey, "");
-    }
-    return "";
-  }
-
-  private getSourceText(item: any | null): string {
-    return this.getItemField(item, [
-      "publicationTitle",
-      "proceedingsTitle",
-      "bookTitle",
-      "websiteTitle",
-      "forumTitle",
-      "blogTitle",
-      "seriesTitle",
-    ]);
-  }
-
-  private getCreatorYearText(item: any | null): string {
-    const creator = this.getItemField(item, ["firstCreator"]);
-    const rawYear = this.getItemField(item, ["year", "date"]);
-    const yearMatch = rawYear.match(/(19|20)\d{2}/);
-    const year = yearMatch?.[0] ?? "";
-    if (creator && year) {
-      return `${creator} · ${year}`;
-    }
-    return creator || year;
   }
 
   private clearDisplayMetadataCache(): void {

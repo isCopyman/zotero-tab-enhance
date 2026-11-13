@@ -39,7 +39,7 @@ const DEFAULT_PREF_VALUES: PluginPrefsMap = {
   enableGoToAttachment: true,
   enableReloadTab: true,
   verticalTabTitleMode: "title",
-  verticalTabSubtitleMode: "source",
+  verticalTabSubtitleMode: "creatorYearSource",
   groupColor1: GROUP_COLOR_PALETTE[0],
   groupColor2: GROUP_COLOR_PALETTE[1],
   groupColor3: GROUP_COLOR_PALETTE[2],

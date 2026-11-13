@@ -1,7 +1,7 @@
 {
   "name": "zotero-tab-enhance",
   "type": "module",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Tab Enhance adds synchronized horizontal and vertical tab grouping to Zotero.",
   "config": {
     "addonName": "Tab Enhance",
