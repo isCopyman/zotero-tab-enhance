@@ -76,10 +76,15 @@ export default class SidebarViewRenderer {
   private displayTitleMode = "title";
   private displaySubtitleMode = "source";
 
+  /** Items whose fields are being loaded from the database. */
+  private readonly loadingItemIDs = new Set<number>();
+
   constructor(
     private readonly window: _ZoteroTypes.MainWindow,
     private readonly document: Document,
     private readonly groupStore: TabGroupStore,
+    /** Called when item fields that were not loaded yet have arrived. */
+    private readonly onMetadataLoaded: () => void = () => {},
   ) {}
 
   public render(
@@ -1027,7 +1032,7 @@ export default class SidebarViewRenderer {
     }
   }
 
-  private getDisplayTitle(
+  public getDisplayTitle(
     input: Pick<
       TrackedTab | VirtualGroupMember,
       "title" | "itemID" | "parentItemID"
@@ -1047,7 +1052,7 @@ export default class SidebarViewRenderer {
     return input.title?.trim() || "Untitled";
   }
 
-  private getDisplaySubtitle(
+  public getDisplaySubtitle(
     input: Pick<
       TrackedTab | VirtualGroupMember,
       "type" | "itemID" | "parentItemID" | "isOpen"
@@ -1062,6 +1067,13 @@ export default class SidebarViewRenderer {
         return "";
       case "typeAndItem":
         return this.getLegacyMetaText(input);
+      case "creatorYearSource": {
+        const item = this.getDisplayItem(input);
+        return (
+          this.getCreatorYearSourceText(item) ||
+          this.getLegacyMetaText(input)
+        );
+      }
       case "creatorYear": {
         const item = this.getDisplayItem(input);
         return (
@@ -1162,13 +1174,50 @@ export default class SidebarViewRenderer {
           this.itemFieldCache.set(cacheKey, normalizedValue);
           return normalizedValue;
         }
-      } catch {
+      } catch (error) {
+        // Zotero loads an item's fields (date, journal, ...) only when something asks for them;
+        // until then getField throws. Load them and render again instead of caching "empty".
+        if (this.isUnloadedData(error) && typeof item.id === "number") {
+          this.loadItemData(item);
+          continue;
+        }
         this.itemFieldCache.set(cacheKey, "");
         continue;
       }
       this.itemFieldCache.set(cacheKey, "");
     }
     return "";
+  }
+
+  private isUnloadedData(error: unknown): boolean {
+    const e = error as { name?: string; message?: string } | null;
+    return (
+      e?.name === "UnloadedDataException" ||
+      /not loaded/i.test(String(e?.message ?? error))
+    );
+  }
+
+  private loadItemData(item: any): void {
+    const id = item.id as number;
+    if (this.loadingItemIDs.has(id)) {
+      return;
+    }
+    this.loadingItemIDs.add(id);
+    Promise.resolve(item.loadDataType("itemData"))
+      .then(() => {
+        for (const key of Array.from(this.itemFieldCache.keys())) {
+          if (key.startsWith(`${id}:`)) {
+            this.itemFieldCache.delete(key);
+          }
+        }
+        this.onMetadataLoaded();
+      })
+      .catch((error: unknown) => {
+        ztoolkit.log("SidebarViewRenderer failed to load item data", error);
+      })
+      .finally(() => {
+        this.loadingItemIDs.delete(id);
+      });
   }
 
   private getSourceText(item: any | null): string {
@@ -1180,17 +1229,33 @@ export default class SidebarViewRenderer {
       "forumTitle",
       "blogTitle",
       "seriesTitle",
+      // Theses and books
+      "university",
+      "publisher",
     ]);
+  }
+
+  private getYearText(item: any | null): string {
+    const rawYear = this.getItemField(item, ["year", "date"]);
+    return rawYear.match(/(19|20)\d{2}/)?.[0] ?? "";
   }
 
   private getCreatorYearText(item: any | null): string {
     const creator = this.getItemField(item, ["firstCreator"]);
-    const rawYear = this.getItemField(item, ["year", "date"]);
-    const yearMatch = rawYear.match(/(19|20)\d{2}/);
-    const year = yearMatch?.[0] ?? "";
+    const year = this.getYearText(item);
     if (creator && year) {
       return `${creator} · ${year}`;
     }
     return creator || year;
+  }
+
+  private getCreatorYearSourceText(item: any | null): string {
+    return [
+      this.getItemField(item, ["firstCreator"]),
+      this.getYearText(item),
+      this.getSourceText(item),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
 }
