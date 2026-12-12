@@ -2,9 +2,11 @@
 
 [![zotero target version](https://img.shields.io/badge/Zotero-7-green?style=flat-square&logo=zotero&logoColor=CC2936)](https://www.zotero.org)
 [![Using Zotero Plugin Template](https://img.shields.io/badge/Using-Zotero%20Plugin%20Template-blue?style=flat-square&logo=github)](https://github.com/windingwind/zotero-plugin-template)
-![Downloads latest release](https://img.shields.io/github/downloads/Rphone/zotero-tab-enhance/latest/total?color=yellow)
+![Downloads latest release](https://img.shields.io/github/downloads/isCopyman/zotero-tab-enhance/latest/total?color=yellow)
 
 简体中文 | [English](doc/README_en.md)
+
+> 本项目基于 [Rphone/zotero-tab-enhance](https://github.com/Rphone/zotero-tab-enhance)（v0.5.1）独立继续开发，沿用 AGPL-3.0 许可证。感谢原作者。
 
 Tab Enhance 是一个 Zotero 插件，为 Zotero 的标签页添加同步的横向/竖向分组、多选和管理功能。
 
@@ -34,7 +36,7 @@ Tab Enhance 是一个 Zotero 插件，为 Zotero 的标签页添加同步的横�
 
 ## 安装
 
-1. 从[Releases页面](https://github.com/Rphone/zotero-tab-enhance/releases)下载最新的`.xpi`文件
+1. 从[Releases页面](https://github.com/isCopyman/zotero-tab-enhance/releases)下载最新的`.xpi`文件
 2. 在Zotero中，选择`工具 -> 插件 -> ⚙️ -> Install Plugin From File`，然后选择下载的XPI文件
 
 > **重要：**整合版已经包含 `Zotero Tab Groups` 的横向分组功能。安装前请卸载独立版 **Zotero Tab Groups**（插件 ID：`tabgroups@shourovj.github.io`），否则两个插件会同时修改原生标签栏。0.6.1 起若检测到独立版仍在运行，整合版会自动停止接管横向标签栏，以避免闪烁和标签消失。
@@ -110,7 +112,7 @@ Microsoft Edge 的标签页分组功能为插件的标签页分组功能提供�
 
 横向分组界面的实现基于 [zotero-tab-groups](https://github.com/shourovj/zotero-tab-groups) 的 AGPL-3.0-or-later 代码改造，并接入了本插件共享的分组与多选状态。
 
-本人非经验丰富的JS/TS和Zotero开发者，因此插件难免会碰到潜在的bug。代码在AI的帮助下编写和优化，但仍可能存在问题。如果你在使用过程中遇到任何问题，或者有任何建议和改进意见，欢迎随时提出[Issues](https://github.com/Rphone/zotero-tab-enhance/issues)。
+本人非经验丰富的JS/TS和Zotero开发者，因此插件难免会碰到潜在的bug。代码在AI的帮助下编写和优化，但仍可能存在问题。如果你在使用过程中遇到任何问题，或者有任何建议和改进意见，欢迎随时提出[Issues](https://github.com/isCopyman/zotero-tab-enhance/issues)。
 
 ## 许可
 

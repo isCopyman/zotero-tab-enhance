@@ -2,9 +2,11 @@
 
 [![zotero target version](https://img.shields.io/badge/Zotero-7-green?style=flat-square&logo=zotero&logoColor=CC2936)](https://www.zotero.org)
 [![Using Zotero Plugin Template](https://img.shields.io/badge/Using-Zotero%20Plugin%20Template-blue?style=flat-square&logo=github)](https://github.com/windingwind/zotero-plugin-template)
-![Downloads latest release](https://img.shields.io/github/downloads/Rphone/zotero-tab-enhance/latest/total?color=yellow)
+![Downloads latest release](https://img.shields.io/github/downloads/isCopyman/zotero-tab-enhance/latest/total?color=yellow)
 
 [简体中文](../readme.md) | English
+
+> This project is an independent continuation of [Rphone/zotero-tab-enhance](https://github.com/Rphone/zotero-tab-enhance) (from v0.5.1), licensed under AGPL-3.0 like the original. Thanks to the original author.
 
 Tab Enhance adds synchronized horizontal and vertical tab grouping, multi-selection, and tab-management features to Zotero.
 
@@ -34,7 +36,7 @@ Tab Enhance adds synchronized horizontal and vertical tab grouping, multi-select
 
 ## Installation
 
-1. Download the latest `.xpi` file from the [Releases page](https://github.com/Rphone/zotero-tab-enhance/releases)
+1. Download the latest `.xpi` file from the [Releases page](https://github.com/isCopyman/zotero-tab-enhance/releases)
 2. In Zotero, choose `Tools -> Add-ons -> ⚙️ -> Install Add-on From File`, then select the downloaded XPI file
 
 > **Important:** this integrated build already contains the horizontal grouping functionality from `Zotero Tab Groups`. Uninstall the standalone **Zotero Tab Groups** add-on (ID: `tabgroups@shourovj.github.io`) before installing it. Since 0.6.1, the integrated horizontal layer detaches itself when the standalone add-on is detected, preventing flicker and disappearing tabs.
@@ -110,7 +112,7 @@ Microsoft Edge tab grouping also provided useful visual design inspiration for t
 
 The horizontal group UI adapts AGPL-3.0-or-later code from [zotero-tab-groups](https://github.com/shourovj/zotero-tab-groups) and connects it to this add-on's shared grouping and selection state.
 
-I am not an experienced JS/TS or Zotero developer, so the plugin may still contain bugs. The code was written and refined with AI assistance, but issues may still exist. If you encounter any problems or have suggestions for improvement, feel free to open an [Issue](https://github.com/Rphone/zotero-tab-enhance/issues).
+I am not an experienced JS/TS or Zotero developer, so the plugin may still contain bugs. The code was written and refined with AI assistance, but issues may still exist. If you encounter any problems or have suggestions for improvement, feel free to open an [Issue](https://github.com/isCopyman/zotero-tab-enhance/issues).
 
 ## License
 
