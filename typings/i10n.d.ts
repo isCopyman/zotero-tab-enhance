@@ -54,6 +54,7 @@ export type FluentMessageId =
   | 'pref-tab-display'
   | 'pref-vertical-tab-subtitle-mode'
   | 'pref-vertical-tab-subtitle-mode-creator-year'
+  | 'pref-vertical-tab-subtitle-mode-creator-year-source'
   | 'pref-vertical-tab-subtitle-mode-none'
   | 'pref-vertical-tab-subtitle-mode-source'
   | 'pref-vertical-tab-subtitle-mode-type-and-item'
