@@ -5,20 +5,20 @@
   "description": "Tab Enhance adds synchronized horizontal and vertical tab grouping to Zotero.",
   "config": {
     "addonName": "Tab Enhance",
-    "addonID": "TabEnhance@example.com",
+    "addonID": "tab-enhance@iscopyman.github.io",
     "addonRef": "zotero_tab_enhance",
     "addonInstance": "zotero_tab_enhance",
     "prefsPrefix": "extensions.zotero.${addonRef}"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Rphone/zotero-tab-enhance.git"
+    "url": "git+https://github.com/isCopyman/zotero-tab-enhance.git"
   },
-  "author": "Rphone",
+  "author": "isCopyman (based on Tab Enhance by Rphone)",
   "bugs": {
-    "url": "https://github.com/Rphone/zotero-tab-enhance/issues"
+    "url": "https://github.com/isCopyman/zotero-tab-enhance/issues"
   },
-  "homepage": "https://github.com/Rphone/zotero-tab-enhance#readme",
+  "homepage": "https://github.com/isCopyman/zotero-tab-enhance#readme",
   "license": "AGPLv3",
   "scripts": {
     "start": "zotero-plugin serve",
